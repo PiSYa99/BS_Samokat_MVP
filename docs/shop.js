@@ -129,7 +129,7 @@ function recCard(b,i) {
   const entries=Object.entries(b.items);
   return '<article class="bundle tone-'+i+'"><div class="bundle-body"><div class="bundle-title"><h3>'+esc(b.name)+'</h3><strong>'+money(b.total)+'</strong></div>'+
     '<div class="bundle-pics">'+entries.slice(0,4).map(([sku,q])=>'<div>'+photo(product(sku))+'<i>×'+q+'</i></div>').join("")+'</div>'+
-    '<details class="ingredients"><summary>Состав набора · '+entries.length+' поз.</summary><ul>'+entries.map(([sku,q])=>'<li>'+esc(product(sku).name)+' <b>× '+q+'</b></li>').join("")+'</ul></details></div>'+
+    '<details class="ingredients" data-bundle-details="'+esc(b.id)+'"><summary>Состав набора · '+entries.length+' поз.</summary><ul>'+entries.map(([sku,q])=>'<li>'+esc(product(sku).name)+' <b>× '+q+'</b></li>').join("")+'</ul></details></div>'+
     '<div class="bundle-actions">'+button("bundle-add","Добавить в корзину","primary",b.id)+button("recipe","Изменить состав","secondary",b.id)+'</div></article>';
 }
 function collections(products) {
@@ -265,7 +265,7 @@ function myBundlesPage() {
       (hasMissing ? "" : money(total(available)))+'</strong></div>'+
       '<div class="bundle-pics">'+entries.filter(([sku])=>product(sku)).slice(0,4)
         .map(([sku,q])=>'<div>'+photo(product(sku))+'<i>×'+q+'</i></div>').join("")+'</div>'+
-      '<details class="ingredients"><summary>Состав набора · '+entries.length+' поз.</summary><ul>'+
+      '<details class="ingredients" data-bundle-details="'+esc(bundle.id)+'"><summary>Состав набора · '+entries.length+' поз.</summary><ul>'+
       entries.map(([sku,q])=>'<li>'+esc(product(sku)?.name || "Товар больше не в каталоге")+
         ' <b>× '+q+'</b></li>').join("")+'</ul></details>'+
       (hasMissing ? '<p class="rec-context own-bundle-note">Некоторые товары недоступны. Измените состав.</p>' : '')+
@@ -335,11 +335,17 @@ const pages={home,catalog:catalogPage,products:productsPage,cart:()=>basketPage(
   "my-bundles":myBundlesPage,"custom-bundle":customBundlePage};
 function render() {
   const shop = $("#shop");
-  const scroll = shop.dataset.route === S.route
+  const samePage = shop.dataset.route === S.route;
+  const expandedBundles = new Set(samePage
+    ? [...shop.querySelectorAll("details[data-bundle-details][open]")].map(el => el.dataset.bundleDetails) : []);
+  const scroll = samePage
     ? [...shop.querySelectorAll(".rail")].map(el => el.scrollLeft) : [];
   shop.dataset.route = S.route;
   shop.innerHTML='<main class="page">'+pages[S.route]()+'</main>'+navBar()+(S.modal?picker():"");
   shop.querySelectorAll(".rail").forEach((el,i) => { el.scrollLeft=scroll[i] || 0; });
+  shop.querySelectorAll("details[data-bundle-details]").forEach(el => {
+    el.open = expandedBundles.has(el.dataset.bundleDetails);
+  });
   if (!S.session) $("#entry-profile").showModal();
   if (S.modal) $("#picker").showModal();
 }
@@ -348,7 +354,19 @@ function setQty(items,sku,q) {
   if(q>0) items[sku]=q; else delete items[sku];
 }
 async function update(items,offer=null) {
-  S.session=await api(here("cart"),"PATCH",{revision:S.session.revision,items,offer});
+  try {
+    S.session = await api(here("cart"),"PATCH",{revision:S.session.revision,items,offer});
+  } catch (error) {
+    if (error.status !== 409) throw error;
+    try {
+      S.session = await api(here("cart"));
+    } catch (readError) {
+      if (readError.status !== 409) throw readError;
+      S.session = await api("/api/users/"+S.uid+"/sessions","POST",{mode:S.mode});
+    }
+    render();
+    throw new Error("Корзина обновилась. Повторите действие.");
+  }
 }
 async function edit(before,after,action) {
   await api(here("edits"),"POST",{offer:S.selected.id,before,after,action});
@@ -416,7 +434,7 @@ async function run(a,id) {
     for (const [sku,qty] of Object.entries(items)) setQty(after,sku,(after[sku] || 0)+qty);
     await update(after);
     notify("Набор добавлен в корзину");
-    return route("cart");
+    return render();
   }
   if(a==="refresh-bundles") {
     const control=$('[data-action="refresh-bundles"]');
@@ -443,7 +461,7 @@ async function run(a,id) {
     if(!b) throw new Error("Откройте набор ещё раз");
     if(a==="recipe") {S.selected=b; S.draft={...b.items}; return route("recipe");}
     await update(a==="draft-add"?S.draft:b.items,b.id);
-    notify("Набор добавлен в корзину"); return route("cart");
+    notify("Набор добавлен в корзину"); return render();
   }
   if(a==="place") {
     await stopVisit();
