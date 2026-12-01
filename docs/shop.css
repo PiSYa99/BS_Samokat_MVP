@@ -268,3 +268,19 @@ dialog { max-width: min(calc(var(--shop-width) - 20px),96vw); }
 .product-detail-qty .quantity button { width: 40px; height: 42px; }
 .product-detail-error { color: #a5143c; margin: 10px 0 0; font-size: 13px; }
 .product-detail-error:empty { margin: 0; }
+
+.bundle-product-photo { display: block; width: 100%; height: 100%; padding: 0; background: transparent; }
+.bundle-pics i { pointer-events: none; }
+.bundle-row-photo { padding: 0; }
+.bundle-product-name {
+  padding: 0;
+  background: transparent;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.bundle-product-photo:focus-visible, .bundle-row-photo:focus-visible, .bundle-product-name:focus-visible {
+  outline: 2px solid #ca2153;
+  outline-offset: -2px;
+}
