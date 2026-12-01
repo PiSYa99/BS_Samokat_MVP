@@ -114,7 +114,7 @@ function modes() {
     '<button data-action="mode" data-id="'+id+'" aria-pressed="'+(id===S.mode)+'">'+t+'</button>').join("")+'</div>';
 }
 function card(p) {
-  const q=S.session.items[p.id] || 0;
+  const q=S.session.loose_items[p.id] || 0;
   const saved=favorites().includes(p.id);
   const deal=p.available && p.old_price>p.price;
   return '<article class="catalog-card"><div class="card-photo">'+photo(p)+
@@ -292,11 +292,21 @@ function customBundlePage() {
     (Object.keys(bundle.items).length ? '' : ' disabled')+'>Сохранить набор</button></div></section>';
 }
 
+function cartRows() {
+  const individual = Object.entries(S.session.loose_items).map(([sku,qty])=>row(sku,qty)).join("");
+  return individual + S.session.bundles.map(bundle=>
+    '<section class="cart-bundle" data-cart-group="'+esc(bundle.id)+'">'+
+    '<header class="cart-bundle-head"><div><h2>'+esc(bundle.name)+'</h2>'+
+    '<small>'+money(total(bundle.items))+'</small></div>'+
+    button("remove-cart-bundle","Удалить набор","own-bundle-delete",bundle.id)+'</header>'+
+    Object.entries(bundle.items).map(([sku,qty])=>row(sku,qty)).join("")+'</section>'
+  ).join("");
+}
 function basketPage(editor) {
   const items=editor?S.draft:S.session.items, filled=Object.keys(items).length>0;
   return '<section class="narrow">'+pageHead(editor?S.selected.name:"Корзина")+
     '<div class="rec-context">'+(editor?"Измените продукты или количество упаковок":esc(current().name)+" · "+(S.mode==="ordinary"?"Обычный режим":"С наборами"))+'</div>'+
-    (filled?Object.entries(items).map(([k,q])=>row(k,q)).join(""):'<div class="empty">'+svg("bag")+'<h3>'+(editor?"В наборе пока пусто":"Корзина пуста")+'</h3></div>')+
+    (filled?(editor?Object.entries(items).map(([k,q])=>row(k,q)).join(""):cartRows()):'<div class="empty">'+svg("bag")+'<h3>'+(editor?"В наборе пока пусто":"Корзина пуста")+'</h3></div>')+
     button(editor?"pick":"catalog","＋ Добавить продукты","add-product")+
     '<div class="summary"><div class="total-line">Итого <b>'+money(total(items))+'</b></div>'+
     '<button '+(filled?'':'disabled')+' data-action="'+(editor?"draft-add":"checkout")+'" class="checkout-cta">'+(editor?"Добавить в корзину":"К оформлению")+'</button></div></section>';
@@ -353,9 +363,9 @@ function setQty(items,sku,q) {
   if(q>999) throw new Error("Максимум 999 упаковок одного товара");
   if(q>0) items[sku]=q; else delete items[sku];
 }
-async function update(items,offer=null) {
+async function update(items, scope={loose:true}) {
   try {
-    S.session = await api(here("cart"),"PATCH",{revision:S.session.revision,items,offer});
+    S.session = await api(here("cart"),"PATCH",{revision:S.session.revision,items,...scope});
   } catch (error) {
     if (error.status !== 409) throw error;
     try {
@@ -384,7 +394,16 @@ function saveCustomBundle() {
   notify("Набор сохранён");
 }
 
-async function run(a,id) {
+function editableItems(groupId) {
+  if (S.route === "custom-bundle") return S.customBundle.items;
+  if (S.route === "recipe") return S.draft;
+  if (!groupId) return S.session.loose_items;
+  const bundle = S.session.bundles.find(bundle => bundle.id === groupId);
+  if (!bundle) throw new Error("Набор не найден в корзине");
+  return bundle.items;
+}
+
+async function run(a,id,groupId) {
   if (a === "download-metrics") {
     const events = await api("/api/metrics");
     const file = new Blob([JSON.stringify(events, null, 2)], {type:"application/json"});
@@ -430,9 +449,7 @@ async function run(a,id) {
     if (Object.keys(items).length !== Object.keys(bundle.items).length) {
       throw new Error("В наборе есть недоступные товары. Измените состав.");
     }
-    const after = {...S.session.items};
-    for (const [sku,qty] of Object.entries(items)) setQty(after,sku,(after[sku] || 0)+qty);
-    await update(after);
+    await update(items,{bundle_name:bundle.name});
     notify("Набор добавлен в корзину");
     return render();
   }
@@ -460,33 +477,39 @@ async function run(a,id) {
     const b=a==="draft-add"?S.selected:S.bundles.find(x=>x.id===id);
     if(!b) throw new Error("Откройте набор ещё раз");
     if(a==="recipe") {S.selected=b; S.draft={...b.items}; return route("recipe");}
-    await update(a==="draft-add"?S.draft:b.items,b.id);
+    await update(a==="draft-add"?S.draft:b.items,{offer:b.id});
     notify("Набор добавлен в корзину"); return render();
   }
   if(a==="place") {
     await stopVisit();
     S.receipt=await api(here("checkout"),"POST",{revision:S.session.revision});
-    S.session={...S.session,items:{},total:0}; return route("thanks");
+    S.session={...S.session,items:{},loose_items:{},bundles:[],total:0}; return route("thanks");
+  }
+  if (a === "remove-cart-bundle") {
+    await update({}, {group_id:id});
+    notify("Набор удалён из корзины");
+    return render();
   }
   if(["less","more","row-less","row-more","remove"].includes(a)) {
     const custom=S.route==="custom-bundle", editor=S.route==="recipe";
-    const before=custom ? S.customBundle.items : editor ? S.draft : S.session.items, after={...before};
+    const before=editableItems(groupId), after={...before};
     const q=(after[id]||0)+(["less","row-less"].includes(a)?-1:1);
     setQty(after,id,a==="remove"?0:q);
     if(custom) S.customBundle.items=after;
-    else if(editor) await edit(before,after,after[id]?"quantity":"remove"); else await update(after);
+    else if(editor) await edit(before,after,after[id]?"quantity":"remove"); else await update(after,groupId ? {group_id:groupId} : undefined);
     if(a==="more" && !before[id]) notify("Товар в корзине");
     return render();
   }
-  if(a==="replace" || a==="pick") {S.modal={sku:a==="replace"?id:null,query:"",limit:batch}; return render();}
+  if(a==="replace" || a==="pick") {S.modal={sku:a==="replace"?id:null,query:"",limit:batch,groupId}; return render();}
   if(a==="close") {S.modal=null; return render();}
   if(a==="select") {
     const custom=S.route==="custom-bundle", editor=S.route==="recipe";
-    const before=custom ? S.customBundle.items : editor ? S.draft : S.session.items, after={...before};
+    const group = S.modal.groupId;
+    const before=editableItems(group), after={...before};
     const old=S.modal.sku, qty=old?after[old]:1;
     if(old) delete after[old]; setQty(after,id,(after[id]||0)+qty);
     if(custom) S.customBundle.items=after;
-    else if(editor) await edit(before,after,old?"replace":"add"); else await update(after);
+    else if(editor) await edit(before,after,old?"replace":"add"); else await update(after,group ? {group_id:group} : undefined);
     S.modal=null; return render();
   }
   if(a==="favorite") {
@@ -515,7 +538,7 @@ async function guarded(fn) {
 }
 document.addEventListener("click",e=>{
   const b=e.target.closest("[data-action]");
-  if(b && !b.disabled) guarded(()=>run(b.dataset.action,b.dataset.id));
+  if(b && !b.disabled) guarded(()=>run(b.dataset.action,b.dataset.id,b.closest("[data-cart-group]")?.dataset.cartGroup));
   else if(e.target.id==="picker" && e.target===e.currentTarget?.activeElement) {
     const r=e.target.getBoundingClientRect();
     if(e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom) guarded(()=>run("close"));

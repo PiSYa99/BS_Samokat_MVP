@@ -230,3 +230,17 @@ dialog { max-width: min(calc(var(--shop-width) - 20px),96vw); }
 }
 .own-bundle-name input:focus-visible { outline: 2px solid #ff83a2; outline-offset: 2px; }
 .bottom-nav .tab span { text-align: center; }
+
+.cart-bundle {
+  margin: 14px 0;
+  padding: clamp(8px, 2vw, 14px);
+  border: 2px solid #f5c2d1;
+  border-radius: 20px;
+  background: #fff8fa;
+}
+.cart-bundle-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.cart-bundle-head h2 { font-size: 17px; overflow-wrap: anywhere; }
+.cart-bundle-head small { color: var(--muted); font-weight: 650; }
+.cart-bundle-head button { flex-shrink: 0; min-height: 36px; }
+.cart-bundle .product-row { background: white; }
+.cart-bundle .product-row:last-child { margin-bottom: 0; }

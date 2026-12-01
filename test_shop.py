@@ -49,6 +49,7 @@ class ShopTest(unittest.TestCase):
         with store.database(True) as db:
             db.execute("DELETE FROM orders WHERE session_id IS NULL")
             store.save_order(db, "katya-01", "katya", store.now(), cart["items"], None)
+            db.execute("ALTER TABLE sessions DROP COLUMN cart_bundles")
             db.execute("PRAGMA user_version=0")
         store.initialize()
         after = app.orders("katya")
@@ -237,6 +238,46 @@ class ShopTest(unittest.TestCase):
         updated = app.recommendations(personal["id"])[0]
         self.assertEqual(updated["history_orders"], self.counts[user] + 4)
         self.assertTrue(updated["items"].keys() & new_items.keys())
+
+    def test_grouped_cart_edits_and_removal_keep_identical_loose_items(self):
+        session = self.start()
+        offer = app.recommendations(session["id"])[0]
+        sku = next(iter(offer["items"]))
+
+        def update(cart, items, **scope):
+            return app.change_cart(session["id"], app.Change(
+                revision=cart["revision"], items=items, **scope
+            ))
+
+        cart = update(session, {sku: 2}, loose=True)
+        cart = update(cart, {sku: 3}, offer=offer["id"])
+        cart = update(cart, {sku: 4}, bundle_name="Мой набор")
+        group, custom = cart["bundles"]
+        self.assertEqual(cart["items"], {sku: 9})
+        self.assertEqual(cart["loose_items"], {sku: 2})
+        self.assertNotEqual(group["id"], custom["id"])
+        self.assertEqual(app.cart(session["id"]), cart)
+
+        cart = update(cart, {sku: 5}, group_id=custom["id"])
+        cart = update(cart, {}, group_id=group["id"])
+        self.assertEqual(cart["items"], {sku: 7})
+        self.assertEqual(cart["loose_items"], {sku: 2})
+        self.assertEqual(cart["bundles"][0]["items"], {sku: 5})
+        receipt = app.checkout(session["id"], app.Checkout(revision=cart["revision"]))
+        self.assertEqual(app.orders("katya")[0]["items"], {sku: 7})
+        self.assertEqual(receipt["total_rub"], store.total({sku: 7}))
+
+    def test_old_cart_migrates_as_loose_items(self):
+        cart = self.start()
+        sku = next(iter(store.CATALOG))
+        cart = self.change(cart, {sku: 2})
+        with store.database(True) as db:
+            db.execute("ALTER TABLE sessions DROP COLUMN cart_bundles")
+            db.execute("PRAGMA user_version=1")
+        self.assertTrue(store.needs_migration())
+        store.initialize()
+        self.assertFalse(store.needs_migration())
+        self.assertEqual(app.cart(cart["id"]), cart)
 
     def test_offer_is_bound_to_user_and_mode(self):
         s=self.start()

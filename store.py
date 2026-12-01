@@ -116,24 +116,26 @@ def initialize():
                 db.execute(statement)
         db.executemany("INSERT OR REPLACE INTO products VALUES (?,?,?)",
                        [(p["id"], p["name"], p["price"]) for p in PRODUCTS.values()])
-        if db.execute("PRAGMA user_version").fetchone()[0] >= 1:
-            return
-        end = now()
-        for user in PROFILES:
-            uid = user["id"]
-            db.execute("INSERT OR IGNORE INTO users VALUES (?,?,?,?)",
-                       tuple(user[k] for k in ("id", "name", "occupation", "habit")))
-            db.executemany("DELETE FROM orders WHERE id=? AND user_id=? AND session_id IS NULL",
-                           [(f"{uid}-{i:02d}", uid) for i in range(1, 11)])
-            for at, items in annual_orders(uid, end, PRODUCTS, CATALOG):
-                save_order(db, f"{uid}-year-{at.date()}", uid, at, items, None)
-        db.execute("DELETE FROM recommendation_pages")
-        db.execute("PRAGMA user_version=1")
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version < 1:
+            end = now()
+            for user in PROFILES:
+                uid = user["id"]
+                db.execute("INSERT OR IGNORE INTO users VALUES (?,?,?,?)",
+                           tuple(user[k] for k in ("id", "name", "occupation", "habit")))
+                db.executemany("DELETE FROM orders WHERE id=? AND user_id=? AND session_id IS NULL",
+                               [(f"{uid}-{i:02d}", uid) for i in range(1, 11)])
+                for at, items in annual_orders(uid, end, PRODUCTS, CATALOG):
+                    save_order(db, f"{uid}-year-{at.date()}", uid, at, items, None)
+            db.execute("DELETE FROM recommendation_pages")
+        if version < 2:
+            db.execute("ALTER TABLE sessions ADD COLUMN cart_bundles TEXT NOT NULL DEFAULT '[]'")
+            db.execute("PRAGMA user_version=2")
 
 
-def needs_history_update():
+def needs_migration():
     with database() as db:
-        return db.execute("PRAGMA user_version").fetchone()[0] < 1
+        return db.execute("PRAGMA user_version").fetchone()[0] < 2
 
 
 def total(items):

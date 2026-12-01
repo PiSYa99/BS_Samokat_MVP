@@ -27,6 +27,9 @@ class Change(Input):
     revision: Annotated[int, Field(strict=True, ge=0)]
     items: dict[str, Quantity]
     offer: str | None = None
+    bundle_name: str | None = None
+    group_id: str | None = None
+    loose: bool = False
 
 
 class Edit(Input):
@@ -131,7 +134,7 @@ async def shop_error(request, exc):
 @app.get("/", response_class=HTMLResponse)
 def homepage():
     return (store.ROOT / "docs/index.html").read_text().replace(
-        '<script defer src="pages-client.js?v=meals-1"></script>', ''
+        '<script defer src="pages-client.js?v=cart-groups-1"></script>', ''
     )
 
 
