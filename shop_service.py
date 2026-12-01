@@ -40,8 +40,17 @@ def offer(db, s, key):
 
 def snapshot(s):
     items = json.loads(s["cart"])
+    bundles = json.loads(s["cart_bundles"])
+    loose_items = items.copy()
+    for bundle in bundles:
+        for sku, qty in bundle["items"].items():
+            remaining = loose_items.get(sku, 0) - qty
+            if remaining > 0:
+                loose_items[sku] = remaining
+            else:
+                loose_items.pop(sku, None)
     return dict(id=s["id"], user_id=s["user_id"], mode=s["mode"], revision=s["revision"],
-                items=items, total=store.total(items))
+                items=items, loose_items=loose_items, bundles=bundles, total=store.total(items))
 
 
 def check_revision(s, rev):
@@ -50,6 +59,8 @@ def check_revision(s, rev):
 
 
 def valid(items):
+    if any(type(qty) is not int or not 1 <= qty <= 999 for qty in items.values()):
+        raise ShopError(422, "Укажите от 1 до 999 упаковок")
     if items.keys() - store.PRODUCTS.keys():
         raise ShopError(422, "Неизвестный товар")
     if any(not store.PRODUCTS[sku]["available"] for sku in items):
@@ -156,21 +167,55 @@ def change_cart(sid: str, body):
         s = session(db, sid)
         check_revision(s, body.revision)
         valid(body.items)
-        items = body.items.copy()
-        if body.offer:
-            original = json.loads(offer(db, s, body.offer)["items"])
-            if not items:
+        previous = snapshot(s)
+        loose_items = previous["loose_items"]
+        bundles = previous["bundles"]
+        offer_id = getattr(body, "offer", None)
+        name = getattr(body, "bundle_name", None)
+        group_id = getattr(body, "group_id", None)
+        loose = getattr(body, "loose", False)
+        if sum(value is not None for value in (offer_id, name, group_id)) + bool(loose) > 1:
+            raise ShopError(422, "Выберите одно действие с корзиной")
+
+        if offer_id is not None or name is not None:
+            offered = offer(db, s, offer_id) if offer_id is not None else None
+            name = offered["name"] if offered else name.strip()
+            if not name or len(name) > 60:
+                raise ShopError(422, "Введите название набора длиной до 60 символов")
+            if not body.items:
                 raise ShopError(422, "Набор пуст")
-            previous = json.loads(s["cart"])
-            for sku, qty in previous.items():
-                items[sku] = items.get(sku, 0) + qty
-            if max(items.values()) > 999:
-                raise ShopError(422, "Максимум 999 упаковок одного товара")
-            event(db, sid, "bundle_added", dict(offer=body.offer, original=original,
-                  added=body.items, edited=original != body.items, value=store.total(body.items)))
+            bundles.append(dict(id=uuid4().hex, name=name, items=body.items))
+            if offered:
+                original = json.loads(offered["items"])
+                event(db, sid, "bundle_added", dict(offer=offer_id, original=original,
+                      added=body.items, edited=original != body.items, value=store.total(body.items)))
+            else:
+                event(db, sid, "custom_bundle_added", dict(name=name, added=body.items,
+                      value=store.total(body.items)))
+        elif group_id is not None:
+            index = next((i for i, bundle in enumerate(bundles) if bundle["id"] == group_id), None)
+            if index is None:
+                raise ShopError(404, "Набор не найден в корзине")
+            if body.items:
+                bundles[index]["items"] = body.items
+            else:
+                bundles.pop(index)
         else:
-            event(db, sid, "cart_changed", dict(before=json.loads(s["cart"]), after=items))
-        db.execute("UPDATE sessions SET cart=?,revision=revision+1 WHERE id=?", (store.pack(items), sid))
+            loose_items = body.items
+            if not loose:
+                # The original API replaces the whole cart if no scope is supplied.
+                bundles = []
+
+        items = loose_items.copy()
+        for bundle in bundles:
+            for sku, qty in bundle["items"].items():
+                items[sku] = items.get(sku, 0) + qty
+        if any(qty > 999 for qty in items.values()):
+            raise ShopError(422, "Максимум 999 упаковок одного товара")
+        if offer_id is None and getattr(body, "bundle_name", None) is None:
+            event(db, sid, "cart_changed", dict(before=previous["items"], after=items))
+        db.execute("UPDATE sessions SET cart=?,cart_bundles=?,revision=revision+1 WHERE id=?",
+                   (store.pack(items), store.pack(bundles), sid))
         return snapshot(session(db, sid))
 
 
@@ -227,7 +272,7 @@ def checkout(sid: str, body):
         elapsed = (at-datetime.fromisoformat(s["started_at"])).total_seconds()
         event(db, sid, "checkout", dict(order_id=oid, duration_seconds=round(elapsed, 3),
                                         active_build_seconds=active_seconds(db, sid), total_rub=value))
-        db.execute("UPDATE sessions SET closed=1,cart='{}',revision=revision+1 WHERE id=?", (sid,))
+        db.execute("UPDATE sessions SET closed=1,cart='{}',cart_bundles='[]',revision=revision+1 WHERE id=?", (sid,))
         return dict(id=oid, total_rub=value)
 
 

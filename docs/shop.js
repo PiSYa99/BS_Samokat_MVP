@@ -4,6 +4,7 @@ const money = (n) => new Intl.NumberFormat("ru-RU").format(n) + " ₽";
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"}[c]));
 const norm = (s) => s.trim().toLocaleLowerCase("ru").replaceAll("ё", "е");
 const paths = {
+  sets:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   home:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
   user:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   bag:'<path d="M5 8h14l2 13H3zM9 9V6a3 3 0 0 1 6 0v3"/>',
@@ -18,7 +19,7 @@ const svg = (k) => '<svg aria-hidden="true" class="ic" viewBox="0 0 24 24">'+(pa
 const S = {users:[], products:new Map(), bundles:[], orders:[], session:null,
   uid:localStorage.getItem("shop.user") || "katya",
   mode:localStorage.getItem("shop.mode") === "ordinary" ? "ordinary" : "personal",
-  route:"home", draft:null, selected:null, modal:null, query:"", filter:"Все", receipt:null};
+  route:"home", draft:null, selected:null, customBundle:null, modal:null, query:"", filter:"Все", receipt:null};
 const current = () => S.users.find(u => u.id === S.uid);
 const product = (sku) => S.products.get(sku);
 const total = (items) => Object.entries(items).reduce((n,[sku,q])=>n+product(sku).price*q,0);
@@ -63,7 +64,7 @@ function stopVisit() {
 }
 function syncVisit() {
   const measuring=S.session && !S.receipt && !document.hidden &&
-    ["home","catalog","products","cart","recipe"].includes(S.route);
+    ["home","catalog","products","cart","recipe","custom-bundle","my-bundles"].includes(S.route);
   if(visit && (!measuring || visit.sid!==S.session.id)) stopVisit();
   if(measuring && !visit) visit={key:crypto.randomUUID(),sid:S.session.id,start:performance.now()};
 }
@@ -80,13 +81,14 @@ async function enter(user, mode) {
     mode === "personal" ? api("/api/sessions/"+session.id+"/recommendations/page") : {bundles:[],has_more:false,version:""},
     api("/api/users/"+user+"/orders")
   ]);
-  Object.assign(S,{uid:user,mode,session,bundles:page.bundles,bundleVersion:page.version,moreBundles:page.has_more,orders,modal:null,selected:null,draft:null,
+  Object.assign(S,{uid:user,mode,session,bundles:page.bundles,bundleVersion:page.version,moreBundles:page.has_more,orders,modal:null,selected:null,draft:null,customBundle:null,
     filter:"Все",query:"",receipt:null});
   localStorage.setItem("shop.user",user); localStorage.setItem("shop.mode",mode);
 }
 function route(page, replace=false) {
-  const allowed=["home","catalog","products","cart","profile","roles","recipe","checkout","thanks"];
+  const allowed=["home","catalog","products","cart","profile","roles","recipe","my-bundles","custom-bundle","checkout","thanks"];
   if (!allowed.includes(page) || (page==="recipe" && !S.draft) ||
+      (page==="custom-bundle" && !S.customBundle) ||
       (page==="thanks" && !S.receipt) || (page==="checkout" && !Object.keys(S.session.items).length)) page="home";
   S.route=page; S.modal=null;
   const hash=page==="products" && S.filter!=="Все" ? "#products?"+new URLSearchParams({category:S.filter}) : "#"+page;
@@ -99,11 +101,12 @@ function navBar() {
     const cartLabel = S.session.total ? money(S.session.total) : "";
     return '<nav class="home-dock" aria-label="Основная навигация">'+
       button("search",svg("search")+"Поиск","dock-search")+
+      labeled("my-bundles","Мои наборы",svg("sets"),"dock-cart")+
       labeled("cart","Корзина · "+money(S.session.total),svg("bag")+cartLabel,
         "dock-cart"+(cartLabel?" filled":""))+'</nav>';
   }
   return '<nav class="bottom-nav" aria-label="Основная навигация">'+
-    [["home","home","Главная"],["catalog","catalog","Каталог"],["cart","bag","Корзина"],["profile","user","Профиль"]].map(([p,i,t])=>
+    [["home","home","Главная"],["catalog","catalog","Каталог"],["my-bundles","sets","Мои наборы"],["cart","bag","Корзина"],["profile","user","Профиль"]].map(([p,i,t])=>
       button(p,svg(i)+'<span>'+t+(p==="cart" && S.session.total ? ' · '+money(S.session.total) : '')+'</span>',"tab "+(S.route===p?"active":""))).join("")+'</nav>';
 }
 function modes() {
@@ -111,7 +114,7 @@ function modes() {
     '<button data-action="mode" data-id="'+id+'" aria-pressed="'+(id===S.mode)+'">'+t+'</button>').join("")+'</div>';
 }
 function card(p) {
-  const q=S.session.items[p.id] || 0;
+  const q=S.session.loose_items[p.id] || 0;
   const saved=favorites().includes(p.id);
   const deal=p.available && p.old_price>p.price;
   return '<article class="catalog-card"><div class="card-photo">'+photo(p)+
@@ -126,7 +129,7 @@ function recCard(b,i) {
   const entries=Object.entries(b.items);
   return '<article class="bundle tone-'+i+'"><div class="bundle-body"><div class="bundle-title"><h3>'+esc(b.name)+'</h3><strong>'+money(b.total)+'</strong></div>'+
     '<div class="bundle-pics">'+entries.slice(0,4).map(([sku,q])=>'<div>'+photo(product(sku))+'<i>×'+q+'</i></div>').join("")+'</div>'+
-    '<details class="ingredients"><summary>Состав набора · '+entries.length+' поз.</summary><ul>'+entries.map(([sku,q])=>'<li>'+esc(product(sku).name)+' <b>× '+q+'</b></li>').join("")+'</ul></details></div>'+
+    '<details class="ingredients" data-bundle-details="'+esc(b.id)+'"><summary>Состав набора · '+entries.length+' поз.</summary><ul>'+entries.map(([sku,q])=>'<li>'+esc(product(sku).name)+' <b>× '+q+'</b></li>').join("")+'</ul></details></div>'+
     '<div class="bundle-actions">'+button("bundle-add","Добавить в корзину","primary",b.id)+button("recipe","Изменить состав","secondary",b.id)+'</div></article>';
 }
 function collections(products) {
@@ -155,7 +158,9 @@ function home() {
     button("discount","Больше "+svg("chevron"),"shelf-more")+'</div><div class="deal-rail rail">'+
     button("discount",'<span>Все скидки<br>и акции</span><strong>до −'+Math.max(...deals.map(p=>Math.round(100*(1-p.price/p.old_price))))+'%</strong>',"sale-ticket")+
     deals.slice(0,6).map(card).join("")+'</div></section>' : "";
-  return hero+'<div class="store-sheet">'+shortcuts+collections(products)+offers+saleShelf+
+  const ownBundles = '<div class="own-bundle-links">'+button("new-custom-bundle","Создать свой набор","primary")+
+    button("my-bundles","Мои наборы","text-btn")+'</div>';
+  return hero+'<div class="store-sheet">'+shortcuts+collections(products)+ownBundles+offers+saleShelf+
     '<section><div class="section-head"><h2>Каталог товаров</h2>'+
     button("filter","Все товары","text-btn","Все")+'</div>'+categories(false)+'<div class="cards">'+
     products.slice(0,8).map(card).join("")+'</div>'+button("catalog","Открыть весь каталог","catalog-all")+
@@ -223,11 +228,85 @@ function row(sku,q) {
     '<div class="quantity">'+labeled("row-less","Уменьшить количество","−","",sku)+'<span>'+q+'</span>'+labeled("row-more","Увеличить количество","+","",sku)+'</div>'+
     labeled("remove","Убрать товар","×","remove-btn",sku)+'</div></div><div class="prod-price">'+money(p.price*q)+'</div></div>';
 }
+const bundleKey = id => "shop.custom-bundle." + S.uid + "." + id;
+const MAX_BUNDLE_NAME = 60;
+
+function savedBundles() {
+  const prefix = bundleKey("");
+  return Object.keys(localStorage).filter(key => key.startsWith(prefix))
+    .map(key => JSON.parse(localStorage.getItem(key)))
+    .filter(Boolean)
+    .sort((a,b) => b.updatedAt - a.updatedAt);
+}
+
+function savedBundle(id) {
+  const bundle = JSON.parse(localStorage.getItem(bundleKey(id)));
+  if (!bundle) throw new Error("Набор не найден");
+  return bundle;
+}
+
+function availableBundleItems(bundle) {
+  return Object.fromEntries(Object.entries(bundle.items).filter(([sku]) => product(sku)?.available));
+}
+
+function myBundlesPage() {
+  const bundles = savedBundles();
+  const heading = pageHead("Мои наборы") +
+    button("new-custom-bundle","Создать свой набор","primary");
+  if (!bundles.length) {
+    return '<section class="narrow">'+heading+
+      '<div class="empty">'+svg("sets")+'<h3>У вас пока нет наборов</h3></div></section>';
+  }
+  const cards = bundles.map(bundle => {
+    const available = availableBundleItems(bundle);
+    const entries = Object.entries(bundle.items);
+    const hasMissing = Object.keys(available).length !== entries.length;
+    return '<article class="bundle"><div class="bundle-title"><h3>'+esc(bundle.name)+'</h3><strong>'+
+      (hasMissing ? "" : money(total(available)))+'</strong></div>'+
+      '<div class="bundle-pics">'+entries.filter(([sku])=>product(sku)).slice(0,4)
+        .map(([sku,q])=>'<div>'+photo(product(sku))+'<i>×'+q+'</i></div>').join("")+'</div>'+
+      '<details class="ingredients" data-bundle-details="'+esc(bundle.id)+'"><summary>Состав набора · '+entries.length+' поз.</summary><ul>'+
+      entries.map(([sku,q])=>'<li>'+esc(product(sku)?.name || "Товар больше не в каталоге")+
+        ' <b>× '+q+'</b></li>').join("")+'</ul></details>'+
+      (hasMissing ? '<p class="rec-context own-bundle-note">Некоторые товары недоступны. Измените состав.</p>' : '')+
+      '<div class="bundle-actions"><button type="button" class="primary" data-action="add-custom-bundle" data-id="'+
+      esc(bundle.id)+'"'+(hasMissing ? ' disabled' : '')+'>Добавить в корзину</button>'+
+      button("edit-custom-bundle","Изменить","secondary",bundle.id)+
+      button("delete-custom-bundle","Удалить","own-bundle-delete",bundle.id)+'</div></article>';
+  });
+  return '<section class="narrow">'+heading+'<div class="own-bundle-list">'+cards.join("")+'</div></section>';
+}
+
+function customBundlePage() {
+  const bundle = S.customBundle;
+  return '<section class="narrow">'+pageHead(bundle.id ? "Изменить набор" : "Создать свой набор","my-bundles")+
+    '<form id="custom-bundle-form"><label class="own-bundle-name">Название набора'+
+    '<input id="custom-bundle-name" required maxlength="'+MAX_BUNDLE_NAME+'" value="'+esc(bundle.name)+
+    '" placeholder="Например, Завтрак на выходных"></label></form>'+
+    (bundle.removedUnavailable ? '<p class="rec-context">Недоступные товары убраны из черновика.</p>' : '')+
+    (Object.keys(bundle.items).length ? Object.entries(bundle.items).map(([sku,q])=>row(sku,q)).join("") :
+      '<div class="empty">'+svg("sets")+'<h3>Добавьте товары из каталога</h3></div>')+
+    button("pick","＋ Добавить продукты","add-product")+
+    '<div class="summary"><div class="total-line">Итого <b>'+money(total(bundle.items))+'</b></div>'+
+    '<button type="submit" form="custom-bundle-form" class="checkout-cta"'+
+    (Object.keys(bundle.items).length ? '' : ' disabled')+'>Сохранить набор</button></div></section>';
+}
+
+function cartRows() {
+  const individual = Object.entries(S.session.loose_items).map(([sku,qty])=>row(sku,qty)).join("");
+  return individual + S.session.bundles.map(bundle=>
+    '<section class="cart-bundle" data-cart-group="'+esc(bundle.id)+'">'+
+    '<header class="cart-bundle-head"><div><h2>'+esc(bundle.name)+'</h2>'+
+    '<small>'+money(total(bundle.items))+'</small></div>'+
+    button("remove-cart-bundle","Удалить набор","own-bundle-delete",bundle.id)+'</header>'+
+    Object.entries(bundle.items).map(([sku,qty])=>row(sku,qty)).join("")+'</section>'
+  ).join("");
+}
 function basketPage(editor) {
   const items=editor?S.draft:S.session.items, filled=Object.keys(items).length>0;
   return '<section class="narrow">'+pageHead(editor?S.selected.name:"Корзина")+
     '<div class="rec-context">'+(editor?"Измените продукты или количество упаковок":esc(current().name)+" · "+(S.mode==="ordinary"?"Обычный режим":"С наборами"))+'</div>'+
-    (filled?Object.entries(items).map(([k,q])=>row(k,q)).join(""):'<div class="empty">'+svg("bag")+'<h3>'+(editor?"В наборе пока пусто":"Корзина пуста")+'</h3></div>')+
+    (filled?(editor?Object.entries(items).map(([k,q])=>row(k,q)).join(""):cartRows()):'<div class="empty">'+svg("bag")+'<h3>'+(editor?"В наборе пока пусто":"Корзина пуста")+'</h3></div>')+
     button(editor?"pick":"catalog","＋ Добавить продукты","add-product")+
     '<div class="summary"><div class="total-line">Итого <b>'+money(total(items))+'</b></div>'+
     '<button '+(filled?'':'disabled')+' data-action="'+(editor?"draft-add":"checkout")+'" class="checkout-cta">'+(editor?"Добавить в корзину":"К оформлению")+'</button></div></section>';
@@ -262,14 +341,21 @@ function thanks() {
   return '<section class="thanks"><div class="success-icon">✓</div><h1>Заказ оформлен</h1><p>Покупка на '+money(S.receipt.total_rub)+' сохранена в истории.</p>'+button("profile","Посмотреть заказ","primary")+button("home","На главную","secondary")+'</section>';
 }
 const pages={home,catalog:catalogPage,products:productsPage,cart:()=>basketPage(false),recipe:()=>basketPage(true),
-  checkout:checkoutPage,thanks,roles,profile:profilePage};
+  checkout:checkoutPage,thanks,roles,profile:profilePage,
+  "my-bundles":myBundlesPage,"custom-bundle":customBundlePage};
 function render() {
   const shop = $("#shop");
-  const scroll = shop.dataset.route === S.route
+  const samePage = shop.dataset.route === S.route;
+  const expandedBundles = new Set(samePage
+    ? [...shop.querySelectorAll("details[data-bundle-details][open]")].map(el => el.dataset.bundleDetails) : []);
+  const scroll = samePage
     ? [...shop.querySelectorAll(".rail")].map(el => el.scrollLeft) : [];
   shop.dataset.route = S.route;
   shop.innerHTML='<main class="page">'+pages[S.route]()+'</main>'+navBar()+(S.modal?picker():"");
   shop.querySelectorAll(".rail").forEach((el,i) => { el.scrollLeft=scroll[i] || 0; });
+  shop.querySelectorAll("details[data-bundle-details]").forEach(el => {
+    el.open = expandedBundles.has(el.dataset.bundleDetails);
+  });
   if (!S.session) $("#entry-profile").showModal();
   if (S.modal) $("#picker").showModal();
 }
@@ -277,14 +363,47 @@ function setQty(items,sku,q) {
   if(q>999) throw new Error("Максимум 999 упаковок одного товара");
   if(q>0) items[sku]=q; else delete items[sku];
 }
-async function update(items,offer=null) {
-  S.session=await api(here("cart"),"PATCH",{revision:S.session.revision,items,offer});
+async function update(items, scope={loose:true}) {
+  try {
+    S.session = await api(here("cart"),"PATCH",{revision:S.session.revision,items,...scope});
+  } catch (error) {
+    if (error.status !== 409) throw error;
+    try {
+      S.session = await api(here("cart"));
+    } catch (readError) {
+      if (readError.status !== 409) throw readError;
+      S.session = await api("/api/users/"+S.uid+"/sessions","POST",{mode:S.mode});
+    }
+    render();
+    throw new Error("Корзина обновилась. Повторите действие.");
+  }
 }
 async function edit(before,after,action) {
   await api(here("edits"),"POST",{offer:S.selected.id,before,after,action});
   S.draft=after;
 }
-async function run(a,id) {
+function saveCustomBundle() {
+  const draft = S.customBundle;
+  const name = draft.name.trim();
+  if (!name || !Object.keys(draft.items).length) throw new Error("Укажите название и добавьте товары");
+  if (draft.id) savedBundle(draft.id);
+  const id = draft.id || crypto.randomUUID();
+  localStorage.setItem(bundleKey(id), JSON.stringify({id, name, items:draft.items, updatedAt:Date.now()}));
+  S.customBundle = null;
+  route("my-bundles",true);
+  notify("Набор сохранён");
+}
+
+function editableItems(groupId) {
+  if (S.route === "custom-bundle") return S.customBundle.items;
+  if (S.route === "recipe") return S.draft;
+  if (!groupId) return S.session.loose_items;
+  const bundle = S.session.bundles.find(bundle => bundle.id === groupId);
+  if (!bundle) throw new Error("Набор не найден в корзине");
+  return bundle.items;
+}
+
+async function run(a,id,groupId) {
   if (a === "download-metrics") {
     const events = await api("/api/metrics");
     const file = new Blob([JSON.stringify(events, null, 2)], {type:"application/json"});
@@ -303,6 +422,36 @@ async function run(a,id) {
     const firstEntry = !S.session;
     const dest=S.route==="profile" && a==="mode"?"profile":"home";
     await enter(a==="switch-user"?id:S.uid,a==="mode"?id:S.mode); return route(firstEntry && location.hash !== "#roles" ? readRoute() : dest, firstEntry);
+  }
+  if (a === "new-custom-bundle") {
+    S.customBundle = {id:null, name:"", items:{}};
+    route("custom-bundle");
+    $("#custom-bundle-name").focus();
+    return;
+  }
+  if (a === "edit-custom-bundle") {
+    const bundle = savedBundle(id);
+    const items = availableBundleItems(bundle);
+    S.customBundle = {...bundle, items,
+      removedUnavailable:Object.keys(items).length !== Object.keys(bundle.items).length};
+    return route("custom-bundle");
+  }
+  if (a === "delete-custom-bundle") {
+    const bundle = savedBundle(id);
+    if (!window.confirm("Удалить набор «"+bundle.name+"»?")) return;
+    localStorage.removeItem(bundleKey(id));
+    notify("Набор удалён");
+    return render();
+  }
+  if (a === "add-custom-bundle") {
+    const bundle = savedBundle(id);
+    const items = availableBundleItems(bundle);
+    if (Object.keys(items).length !== Object.keys(bundle.items).length) {
+      throw new Error("В наборе есть недоступные товары. Измените состав.");
+    }
+    await update(items,{bundle_name:bundle.name});
+    notify("Набор добавлен в корзину");
+    return render();
   }
   if(a==="refresh-bundles") {
     const control=$('[data-action="refresh-bundles"]');
@@ -328,29 +477,39 @@ async function run(a,id) {
     const b=a==="draft-add"?S.selected:S.bundles.find(x=>x.id===id);
     if(!b) throw new Error("Откройте набор ещё раз");
     if(a==="recipe") {S.selected=b; S.draft={...b.items}; return route("recipe");}
-    await update(a==="draft-add"?S.draft:b.items,b.id);
-    notify("Набор добавлен в корзину"); return route("cart");
+    await update(a==="draft-add"?S.draft:b.items,{offer:b.id});
+    notify("Набор добавлен в корзину"); return render();
   }
   if(a==="place") {
     await stopVisit();
     S.receipt=await api(here("checkout"),"POST",{revision:S.session.revision});
-    S.session={...S.session,items:{},total:0}; return route("thanks");
+    S.session={...S.session,items:{},loose_items:{},bundles:[],total:0}; return route("thanks");
+  }
+  if (a === "remove-cart-bundle") {
+    await update({}, {group_id:id});
+    notify("Набор удалён из корзины");
+    return render();
   }
   if(["less","more","row-less","row-more","remove"].includes(a)) {
-    const editor=S.route==="recipe", before=editor?S.draft:S.session.items, after={...before};
+    const custom=S.route==="custom-bundle", editor=S.route==="recipe";
+    const before=editableItems(groupId), after={...before};
     const q=(after[id]||0)+(["less","row-less"].includes(a)?-1:1);
     setQty(after,id,a==="remove"?0:q);
-    if(editor) await edit(before,after,after[id]?"quantity":"remove"); else await update(after);
+    if(custom) S.customBundle.items=after;
+    else if(editor) await edit(before,after,after[id]?"quantity":"remove"); else await update(after,groupId ? {group_id:groupId} : undefined);
     if(a==="more" && !before[id]) notify("Товар в корзине");
     return render();
   }
-  if(a==="replace" || a==="pick") {S.modal={sku:a==="replace"?id:null,query:"",limit:batch}; return render();}
+  if(a==="replace" || a==="pick") {S.modal={sku:a==="replace"?id:null,query:"",limit:batch,groupId}; return render();}
   if(a==="close") {S.modal=null; return render();}
   if(a==="select") {
-    const editor=S.route==="recipe",before=editor?S.draft:S.session.items, after={...before};
+    const custom=S.route==="custom-bundle", editor=S.route==="recipe";
+    const group = S.modal.groupId;
+    const before=editableItems(group), after={...before};
     const old=S.modal.sku, qty=old?after[old]:1;
     if(old) delete after[old]; setQty(after,id,(after[id]||0)+qty);
-    if(editor) await edit(before,after,old?"replace":"add"); else await update(after);
+    if(custom) S.customBundle.items=after;
+    else if(editor) await edit(before,after,old?"replace":"add"); else await update(after,group ? {group_id:group} : undefined);
     S.modal=null; return render();
   }
   if(a==="favorite") {
@@ -379,14 +538,20 @@ async function guarded(fn) {
 }
 document.addEventListener("click",e=>{
   const b=e.target.closest("[data-action]");
-  if(b && !b.disabled) guarded(()=>run(b.dataset.action,b.dataset.id));
+  if(b && !b.disabled) guarded(()=>run(b.dataset.action,b.dataset.id,b.closest("[data-cart-group]")?.dataset.cartGroup));
   else if(e.target.id==="picker" && e.target===e.currentTarget?.activeElement) {
     const r=e.target.getBoundingClientRect();
     if(e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom) guarded(()=>run("close"));
   }
 });
 document.addEventListener("cancel",e=>{if(e.target.id==="entry-profile"){e.preventDefault(); return;} if(e.target.id==="picker"){e.preventDefault(); guarded(()=>run("close"));}},true);
+document.addEventListener("submit",e=>{
+  if (e.target.id !== "custom-bundle-form") return;
+  e.preventDefault();
+  guarded(saveCustomBundle);
+});
 document.addEventListener("input",e=>{
+  if(e.target.id==="custom-bundle-name") S.customBundle.name=e.target.value;
   if(e.target.id==="catalog-search"){S.limit=batch; S.query=e.target.value; $("#results").innerHTML=results();}
   if(e.target.id==="picker-search"){S.modal.limit=batch; S.modal.query=e.target.value; $("#picker-list").innerHTML=pickerRows();}
 });

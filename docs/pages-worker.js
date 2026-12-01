@@ -26,7 +26,7 @@ function snapshot(db, data) {
 async function start() {
   const indexURL = new URL("python/", self.location.href).href;
   const [py, db, response] = await Promise.all([
-    loadPyodide({indexURL}), openStorage(), fetch("shop-engine.zip?v=meals-1", {cache:"no-cache"})
+    loadPyodide({indexURL}), openStorage(), fetch("shop-engine.zip?v=cart-groups-1", {cache:"no-cache"})
   ]);
   if (!response.ok) throw new Error("Не удалось загрузить модель");
   await py.loadPackage(["sqlite3", "tzdata"]);
@@ -53,7 +53,7 @@ async function handle({method, path, body}) {
     let migrated = false;
     if (saved) {
       py.FS.writeFile(dbFile, saved);
-      migrated = py.runPython("store.needs_history_update()");
+      migrated = py.runPython("store.needs_migration()");
       if (migrated) py.runPython("store.initialize()");
     } else {
       if (py.FS.analyzePath(dbFile).exists) py.FS.unlink(dbFile);
