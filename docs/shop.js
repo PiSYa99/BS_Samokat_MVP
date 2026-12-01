@@ -19,7 +19,7 @@ const svg = (k) => '<svg aria-hidden="true" class="ic" viewBox="0 0 24 24">'+(pa
 const S = {users:[], products:new Map(), bundles:[], orders:[], session:null,
   uid:localStorage.getItem("shop.user") || "katya",
   mode:localStorage.getItem("shop.mode") === "ordinary" ? "ordinary" : "personal",
-  route:"home", draft:null, selected:null, customBundle:null, modal:null, query:"", filter:"Все", receipt:null};
+  route:"home", draft:null, selected:null, customBundle:null, detail:null, modal:null, query:"", filter:"Все", receipt:null};
 const current = () => S.users.find(u => u.id === S.uid);
 const product = (sku) => S.products.get(sku);
 const total = (items) => Object.entries(items).reduce((n,[sku,q])=>n+product(sku).price*q,0);
@@ -81,7 +81,7 @@ async function enter(user, mode) {
     mode === "personal" ? api("/api/sessions/"+session.id+"/recommendations/page") : {bundles:[],has_more:false,version:""},
     api("/api/users/"+user+"/orders")
   ]);
-  Object.assign(S,{uid:user,mode,session,bundles:page.bundles,bundleVersion:page.version,moreBundles:page.has_more,orders,modal:null,selected:null,draft:null,customBundle:null,
+  Object.assign(S,{uid:user,mode,session,bundles:page.bundles,bundleVersion:page.version,moreBundles:page.has_more,orders,modal:null,detail:null,selected:null,draft:null,customBundle:null,
     filter:"Все",query:"",receipt:null});
   localStorage.setItem("shop.user",user); localStorage.setItem("shop.mode",mode);
 }
@@ -90,7 +90,7 @@ function route(page, replace=false) {
   if (!allowed.includes(page) || (page==="recipe" && !S.draft) ||
       (page==="custom-bundle" && !S.customBundle) ||
       (page==="thanks" && !S.receipt) || (page==="checkout" && !Object.keys(S.session.items).length)) page="home";
-  S.route=page; S.modal=null;
+  S.route=page; S.modal=null; S.detail=null;
   const hash=page==="products" && S.filter!=="Все" ? "#products?"+new URLSearchParams({category:S.filter}) : "#"+page;
   if (location.hash!==hash) history[replace?"replaceState":"pushState"](null,"",hash);
   render(); syncVisit(); window.scrollTo(0,0);
@@ -117,7 +117,8 @@ function card(p) {
   const q=S.session.loose_items[p.id] || 0;
   const saved=favorites().includes(p.id);
   const deal=p.available && p.old_price>p.price;
-  return '<article class="catalog-card"><div class="card-photo">'+photo(p)+
+  return '<article class="catalog-card" data-action="product-detail" data-id="'+esc(p.id)+'"><div class="card-photo">'+
+    labeled("product-detail","О товаре · "+p.name,photo(p),"card-open",p.id)+
     (deal?'<span class="sale">−'+Math.round((1-p.price/p.old_price)*100)+'%</span>':'')+
     labeled("favorite",saved?"Убрать из сохранённых":"Сохранить товар",svg("heart"),"fav "+(saved?"on":""),p.id)+'</div>'+
     '<div class="card-name">'+esc(p.name)+'</div><small>'+[esc(p.unit),p.illustrative_photo?"Фото для примера":""].filter(Boolean).join(" · ")+'</small>'+
@@ -337,6 +338,27 @@ function picker() {
   return '<dialog id="picker" aria-labelledby="picker-title"><div class="dialog-head"><h2 id="picker-title">'+(S.modal.sku?"Заменить товар":"Добавить товар")+'</h2>'+labeled("close","Закрыть",svg("close"),"back white-back")+'</div>'+
     searchBox(S.modal.query,"Поиск по каталогу","picker-search")+'<div class="picker-list" id="picker-list">'+pickerRows()+'</div></dialog>';
 }
+function productDetail() {
+  const p = product(S.detail.sku);
+  const qty = S.session.loose_items[p.id] || 0;
+  const discounted = p.old_price > p.price;
+  const facts = [p.unit, p.department || p.category, p.group].filter(Boolean);
+  return '<dialog id="product-detail" aria-labelledby="product-detail-title">'+
+    labeled("close-product","Закрыть",svg("close"),"back white-back product-detail-close")+
+    '<div class="product-detail-photo">'+photo(p)+'</div>'+
+    (p.illustrative_photo ? '<p class="product-detail-note">Фото для примера</p>' : '')+
+    '<h2 id="product-detail-title">'+esc(p.name)+'</h2>'+
+    '<p class="product-detail-meta">'+[...new Set(facts)].map(esc).join(" · ")+'</p>'+
+    (p.available ? '<div class="product-detail-footer"><div class="product-detail-price">'+
+      '<strong>'+money(p.price)+'</strong>'+(discounted ? '<del>'+money(p.old_price)+'</del>' : '')+'</div>'+
+      (qty ? '<div class="product-detail-qty"><div class="quantity">'+
+        labeled("detail-less","Уменьшить количество","−","",p.id)+
+        '<span role="status" aria-label="Количество в корзине">'+qty+'</span>'+
+        labeled("detail-more","Увеличить количество","+","",p.id)+'</div></div>' :
+        button("detail-more","В корзину","primary",p.id))+'</div>' :
+      '<p class="product-detail-price">Цена уточняется</p>')+'<p class="product-detail-error" role="alert"></p></dialog>';
+}
+
 function thanks() {
   return '<section class="thanks"><div class="success-icon">✓</div><h1>Заказ оформлен</h1><p>Покупка на '+money(S.receipt.total_rub)+' сохранена в истории.</p>'+button("profile","Посмотреть заказ","primary")+button("home","На главную","secondary")+'</section>';
 }
@@ -346,18 +368,28 @@ const pages={home,catalog:catalogPage,products:productsPage,cart:()=>basketPage(
 function render() {
   const shop = $("#shop");
   const samePage = shop.dataset.route === S.route;
+  const detailFocus = document.activeElement?.closest("#product-detail")
+    ? document.activeElement.dataset.action : null;
   const expandedBundles = new Set(samePage
     ? [...shop.querySelectorAll("details[data-bundle-details][open]")].map(el => el.dataset.bundleDetails) : []);
   const scroll = samePage
     ? [...shop.querySelectorAll(".rail")].map(el => el.scrollLeft) : [];
   shop.dataset.route = S.route;
-  shop.innerHTML='<main class="page">'+pages[S.route]()+'</main>'+navBar()+(S.modal?picker():"");
+  shop.innerHTML='<main class="page">'+pages[S.route]()+'</main>'+navBar()+(S.modal?picker():"")+(S.detail?productDetail():"");
   shop.querySelectorAll(".rail").forEach((el,i) => { el.scrollLeft=scroll[i] || 0; });
   shop.querySelectorAll("details[data-bundle-details]").forEach(el => {
     el.open = expandedBundles.has(el.dataset.bundleDetails);
   });
   if (!S.session) $("#entry-profile").showModal();
   if (S.modal) $("#picker").showModal();
+  if (S.detail) {
+    const details = $("#product-detail");
+    details.showModal();
+    if (detailFocus) {
+      (details.querySelector('[data-action="'+detailFocus+'"]') ||
+        details.querySelector('[data-action="detail-more"]'))?.focus({preventScroll:true});
+    }
+  }
 }
 function setQty(items,sku,q) {
   if(q>999) throw new Error("Максимум 999 упаковок одного товара");
@@ -422,6 +454,29 @@ async function run(a,id,groupId) {
     const firstEntry = !S.session;
     const dest=S.route==="profile" && a==="mode"?"profile":"home";
     await enter(a==="switch-user"?id:S.uid,a==="mode"?id:S.mode); return route(firstEntry && location.hash !== "#roles" ? readRoute() : dest, firstEntry);
+  }
+  if (a === "product-detail") {
+    if (!product(id)) return;
+    const cards = [...document.querySelectorAll(".catalog-card")];
+    const trigger = document.activeElement?.closest(".catalog-card");
+    S.detail = {sku:id, cardIndex:cards.indexOf(trigger)};
+    return render();
+  }
+  if (a === "close-product") {
+    const {sku,cardIndex} = S.detail;
+    S.detail = null;
+    render();
+    const card = document.querySelectorAll(".catalog-card")[cardIndex];
+    const trigger = card?.querySelector(".card-open") ||
+      [...document.querySelectorAll(".card-open")].find(button=>button.dataset.id===sku);
+    trigger?.focus({preventScroll:true});
+    return;
+  }
+  if (a === "detail-more" || a === "detail-less") {
+    const items = {...S.session.loose_items};
+    setQty(items,id,(items[id] || 0) + (a === "detail-more" ? 1 : -1));
+    await update(items);
+    return render();
   }
   if (a === "new-custom-bundle") {
     S.customBundle = {id:null, name:"", items:{}};
@@ -533,18 +588,21 @@ async function guarded(fn) {
     if(e.status===409) {
       try {await enter(S.uid,S.mode); route("cart",true);} catch {}
     }
-    notify(e.message || "Проверьте соединение");
+    const message = e.message || "Проверьте соединение";
+    const detailError = $("#product-detail .product-detail-error");
+    if (detailError) detailError.textContent = message;
+    else notify(message);
   } finally {busy=false; $("#shop").removeAttribute("aria-busy");}
 }
 document.addEventListener("click",e=>{
   const b=e.target.closest("[data-action]");
   if(b && !b.disabled) guarded(()=>run(b.dataset.action,b.dataset.id,b.closest("[data-cart-group]")?.dataset.cartGroup));
-  else if(e.target.id==="picker" && e.target===e.currentTarget?.activeElement) {
+  else if(e.target.id==="product-detail" || (e.target.id==="picker" && e.target===e.currentTarget?.activeElement)) {
     const r=e.target.getBoundingClientRect();
-    if(e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom) guarded(()=>run("close"));
+    if(e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom) guarded(()=>run(e.target.id==="product-detail"?"close-product":"close"));
   }
 });
-document.addEventListener("cancel",e=>{if(e.target.id==="entry-profile"){e.preventDefault(); return;} if(e.target.id==="picker"){e.preventDefault(); guarded(()=>run("close"));}},true);
+document.addEventListener("cancel",e=>{if(e.target.id==="entry-profile"){e.preventDefault(); return;} if(e.target.id==="picker" || e.target.id==="product-detail"){e.preventDefault(); guarded(()=>run(e.target.id==="picker"?"close":"close-product"));}},true);
 document.addEventListener("submit",e=>{
   if (e.target.id !== "custom-bundle-form") return;
   e.preventDefault();
