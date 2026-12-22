@@ -13,6 +13,7 @@ READ = {
 WRITE = {
     ("POST", "sessions"): shop.begin,
     ("POST", "recommendations/refresh"): shop.refresh_recommendations,
+    ("POST", "recommendations/reset"): shop.reset_recommendations,
     ("PATCH", "cart"): shop.change_cart,
     ("POST", "edits"): shop.log_edit,
     ("POST", "visits"): shop.record_visit,

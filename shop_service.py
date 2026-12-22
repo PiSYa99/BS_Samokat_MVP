@@ -106,7 +106,7 @@ def register_offers(db, uid, bundles):
                    [(b["id"], uid, b["name"], store.pack(b["items"])) for b in bundles])
 
 
-def recommendation_page(sid, advance_from=None):
+def recommendation_page(sid, advance_from=None, *, reset_from=None):
     with store.database(True) as db:
         s = session(db, sid)
         if s["mode"] == "ordinary":
@@ -114,7 +114,7 @@ def recommendation_page(sid, advance_from=None):
         uid = s["user_id"]
         orders = store.history(db, uid)
         latest_order = orders[0]["order_id"] if orders else ""
-        latest = f"meals-v1/{latest_order}"
+        latest = f"prediction-v2/{latest_order}"
         saved = db.execute("SELECT * FROM recommendation_pages WHERE session_id=?", (sid,)).fetchone()
         if saved and saved["latest_order"] == latest:
             pages = json.loads(saved["pages"])
@@ -123,14 +123,26 @@ def recommendation_page(sid, advance_from=None):
             pages = store.build_pages(uid, orders)
             position = 0
             db.execute("INSERT OR REPLACE INTO recommendation_pages VALUES(?,?,?,?)",
-                       (sid, latest, position, store.pack(pages)))
-        # A retry or a second tab submitting the same version gets the current page.
-        if advance_from == f"{latest}/{position}" and position + 1 < len(pages):
-            position += 1
-            db.execute("UPDATE recommendation_pages SET position=? WHERE session_id=?", (position,sid))
+                       (sid, latest, position, json.dumps(pages, ensure_ascii=False)))
+        # Keep the original prediction, including quantities. Discard later
+        # pages and any end-of-list marker for this session only.
+        if reset_from == f"{latest}/{position}" and len(pages) > 1:
+            pages = pages[:1]
+            position = 0
+            db.execute("UPDATE recommendation_pages SET position=0, pages=? WHERE session_id=?",
+                       (json.dumps(pages, ensure_ascii=False), sid))
+        # Only a click on the current version advances the saved prediction.
+        if advance_from == f"{latest}/{position}" and pages[position] and pages[-1]:
+            seen = {sku for page in pages for offer in page for sku in offer["items"]}
+            following = store.generate(uid, orders, seen)
+            pages.append(following)
+            if following:
+                position += 1
+            db.execute("UPDATE recommendation_pages SET position=?, pages=? WHERE session_id=?",
+                       (position, json.dumps(pages, ensure_ascii=False), sid))
         bundles = pages[position]
         register_offers(db, uid, bundles)
-        return dict(bundles=bundles, version=f"{latest}/{position}", has_more=position+1 < len(pages))
+        return dict(bundles=bundles, version=f"{latest}/{position}", has_more=bool(pages[-1]))
 
 
 def current_recommendations(sid: str):
@@ -139,6 +151,10 @@ def current_recommendations(sid: str):
 
 def refresh_recommendations(sid: str, body):
     return recommendation_page(sid, body.version)
+
+
+def reset_recommendations(sid: str, body):
+    return recommendation_page(sid, reset_from=body.version)
 
 
 def recommendations(sid: str, exclude=None):

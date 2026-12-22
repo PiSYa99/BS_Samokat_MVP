@@ -1,0 +1,23 @@
+window.samokatCatalogCovers = {
+  "Овощи, грибы и зелень": "category-ovoshchi-griby-i-zelen.jpg",
+  "Скидки": "category-bez-lishnikh-trat.jpg",
+  "К завтраку": "category-myusli-i-zavtraki-3.jpg",
+  "Новинки": "category-chto-novogo-13.jpg",
+  "Завтраки": "category-myusli-i-zavtraki-3.jpg",
+  "Молочное": "category-molochnoe-i-yaytsa.jpg",
+  "Овощи и фрукты": "category-frukty-i-yagody-1.jpg",
+  "Напитки": "category-okhlazhdyonnye-napitki-1.jpg",
+  "Выпечка": "category-vypechka-1.jpg",
+  "Готовая еда": "category-vsya-gotovaya-eda-13.jpg",
+  "Бакалея": "category-makarony-krupy-i-muka-1.jpg",
+  "Перекусы": "category-chipsy-i-sukhariki.jpg",
+  "Рыба": "category-ryba-i-dary-morya-6.jpg",
+  "Сладкое": "category-shokolad-i-konfety-2.jpg",
+  "Морозилка": "category-pelmeni-i-vareniki.jpg",
+  "Для себя и дома": "category-uborka-i-mytyo-posudy-2.jpg",
+  "Для детей": "category-detskoe-pitanie-20.jpg",
+  "Мясо и рыба": "category-myaso-i-ptitsa.jpg",
+  "Для животных": "category-dlya-koshek-6.jpg",
+  "ЗОЖ и веганство": "category-rastitelnoe-i-bez-glyutena.jpg",
+  "Красота и здоровье": "category-gigiena-6.jpg"
+};

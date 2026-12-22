@@ -10,7 +10,7 @@ const paths = {
   bag:'<path d="M5 8h14l2 13H3zM9 9V6a3 3 0 0 1 6 0v3"/>',
   search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
   pin:'<path d="M19 9c0 5-7 12-7 12S5 14 5 9a7 7 0 1 1 14 0Z"/><circle cx="12" cy="9" r="2"/>',
-  chevron:'<path d="m10 5 7 7-7 7"/>', back:'<path d="m14 5-7 7 7 7"/>',
+  chevron:'<path d="m10 7.5 4.5 4.5-4.5 4.5"/>', back:'<path d="m12 4-8 8 8 8M4 12h16"/>',
   clock:'<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
   edit:'<path d="m4 17 12-12 4 4L8 21H4zM14 7l4 4"/>',
   close:'<path d="m6 6 12 12M6 18 18 6"/>'
@@ -19,13 +19,27 @@ const svg = (k) => '<svg aria-hidden="true" class="ic" viewBox="0 0 24 24">'+(pa
 const S = {users:[], products:new Map(), bundles:[], orders:[], session:null,
   uid:localStorage.getItem("shop.user") || "katya",
   mode:localStorage.getItem("shop.mode") === "ordinary" ? "ordinary" : "personal",
-  route:"home", draft:null, selected:null, customBundle:null, modal:null, query:"", filter:"Все", receipt:null};
+  route:"home", draft:null, selected:null, customBundle:null, modal:null, detail:null, query:"", filter:"Все", receipt:null};
 const current = () => S.users.find(u => u.id === S.uid);
 const product = (sku) => S.products.get(sku);
 const total = (items) => Object.entries(items).reduce((n,[sku,q])=>n+product(sku).price*q,0);
 const vegetableShelf = "Овощи, грибы и зелень";
 const batch = 40;
-const photo = p => '<img src="assets/'+esc(p.image)+'.jpg?v=5" alt="" loading="lazy" decoding="async">';
+const validPhoto = /^(?:catalog\/)?[\w-]+$/;
+const photo = (p, eager=false, label="") => {
+  const name=p?.image;
+  if (!name || !validPhoto.test(name)) return '<span class="image-unavailable">Нет фото</span>';
+  const cls=name.startsWith("catalog/ref-") ? ' class="reference-photo"' : '';
+  return '<img'+cls+' src="assets/'+esc(name)+'.jpg?v=local-photo-audit-2" alt="'+esc(label)+'" loading="'+(eager?'eager':'lazy')+'" decoding="async">';
+};
+document.addEventListener("error", event => {
+  const img=event.target;
+  if (!(img instanceof HTMLImageElement) || !img.getAttribute("src")?.startsWith("assets/")) return;
+  const fallback=document.createElement("span");
+  fallback.className="image-unavailable";
+  fallback.textContent="Нет фото";
+  img.replaceWith(fallback);
+}, true);
 const here = (part) => "/api/sessions/"+S.session.id+"/"+part;
 const date = (s) => new Date(s).toLocaleString("ru-RU",{timeZone:"Europe/Moscow",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"});
 const favKey = () => "shop.favorites."+S.uid;
@@ -85,25 +99,143 @@ async function enter(user, mode) {
     filter:"Все",query:"",receipt:null});
   localStorage.setItem("shop.user",user); localStorage.setItem("shop.mode",mode);
 }
-function route(page, replace=false) {
+// Navigation motion follows the native app: push/pop screens, lift sheets and retain scroll.
+const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const motionCurve = "cubic-bezier(.22,.75,.22,1)";
+const motionDur = 320;
+let motionGhost = null, pageMotion = null;
+const routeScroll = new Map();
+const routeKey = () => S.route === "products" ? "products/" + S.filter : S.route;
+function screenSnapshot(shop) {
+  const page = shop.querySelector(".page");
+  if (!page || reduceMotion()) return null;
+  const r = shop.getBoundingClientRect();
+  const wrap = document.createElement("div");
+  wrap.className = "motion-old-screen"; wrap.inert = true; wrap.setAttribute("aria-hidden","true");
+  Object.assign(wrap.style,{left:r.left+"px",width:r.width+"px"});
+  const old = shop.cloneNode(false); old.removeAttribute("aria-busy"); old.classList.add("motion-old-shop");
+  old.style.top = r.top+"px"; old.append(page.cloneNode(true));
+  old.querySelectorAll("img").forEach(i => {i.loading="eager";});
+  wrap.append(old); document.body.append(wrap);
+  old.querySelectorAll(".rail").forEach((el,i) => el.scrollLeft = page.querySelectorAll(".rail")[i]?.scrollLeft||0);
+  return wrap;
+}
+function animateRoute(shop, old, mode) {
+  if (!old) return;
+  motionGhost?.remove(); pageMotion?.cancel(); motionGhost=old;
+  const main=shop.querySelector(".page");
+  // Keep the viewport mask stationary; animate only its content.
+  const outgoing=old.querySelector(".motion-old-shop");
+  let a,b;
+  if(mode==="sheet-in") {
+    old.style.zIndex="5";
+    a=outgoing.animate([{filter:"brightness(1)"},{filter:"brightness(.76)"}],{duration:motionDur,easing:motionCurve,fill:"forwards"});
+    b=main.animate([{transform:"translateY(100vh)",borderRadius:"24px 24px 0 0"},{transform:"translateY(0)",borderRadius:"0"}],{duration:motionDur,easing:motionCurve});
+    main.classList.add("motion-foreground");
+  } else if(mode==="sheet-out") {
+    old.style.zIndex="8";
+    a=outgoing.animate([{transform:"translateY(0)"},{transform:"translateY(100vh)"}],{duration:280,easing:motionCurve});
+  } else if(mode==="back") {
+    old.style.zIndex="8";
+    a=outgoing.animate([{transform:"translateX(0)"},{transform:"translateX(100%)"}],{duration:motionDur,easing:motionCurve});
+    b=main.animate([{transform:"translateX(-22%)",filter:"brightness(.95)"},{transform:"translateX(0)",filter:"brightness(1)"}],{duration:motionDur,easing:motionCurve});
+  } else {
+    old.style.zIndex="5";main.classList.add("motion-foreground");
+    a=outgoing.animate([{transform:"translateX(0)"},{transform:"translateX(-22%)"}],{duration:motionDur,easing:motionCurve});
+    b=main.animate([{transform:"translateX(100%)"},{transform:"translateX(0)"}],{duration:motionDur,easing:motionCurve});
+  }
+  pageMotion=b; const done = () => {old.remove();main.classList.remove("motion-foreground");if(motionGhost===old)motionGhost=null;};
+  Promise.allSettled([a.finished,b?.finished].filter(Boolean)).then(done);
+}
+async function dismissMotion() {
+  const d=document.querySelector("#product-detail[open],#picker[open]");
+  if (!d || reduceMotion()) return;
+  d.classList.add("motion-dismiss");
+  await Promise.race([d.animate([{transform:"translateY(0)"},{transform:"translateY(105vh)"}],{duration:245,easing:motionCurve,fill:"forwards"}).finished.catch(()=>{}),new Promise(r=>setTimeout(r,270))]);
+}
+// Navigation entries are distinct even when two screens share a hash.
+const navToken=crypto.randomUUID(), navViews=new Map();
+let activeNav=null;
+history.scrollRestoration="manual";
+const viewState=()=>({page:S.route,filter:S.filter,query:S.query,limit:S.limit,detail:S.detail});
+function rememberNav() {
+  if(!activeNav) return;
+  const shop=$("#shop");
+  const view={...activeNav,...viewState(),y:window.scrollY,
+    rails:[...shop.querySelectorAll(".rail,.chips,.shortcuts")].map(el=>el.scrollLeft),
+    expanded:[...shop.querySelectorAll("details[data-bundle-details][open]")].map(el=>el.dataset.bundleDetails)};
+  navViews.set(activeNav.id,view);
+}
+function restoreViewport(view) {
+  const shop=$("#shop");
+  window.scrollTo(0,view?.y||0);
+  shop.querySelectorAll(".rail,.chips,.shortcuts").forEach((el,i)=>el.scrollLeft=view?.rails?.[i]||0);
+  if(view?.expanded) shop.querySelectorAll("details[data-bundle-details]").forEach(el=>el.open=view.expanded.includes(el.dataset.bundleDetails));
+}
+function appBack(fallback="home") {
+  rememberNav();
+  if(activeNav?.index>0 && history.state?.shopNav?.token===navToken) {history.back();return;}
+  if(S.detail) return closeDetailFallback();
+  if(fallback==="products"){S.filter="Все";S.query="";S.limit=batch;}
+  if(S.route!==fallback) route(fallback,true);
+}
+async function closeDetailFallback(){
+  await dismissMotion();S.detail=null;render();
+}
+function route(page, replace=false, restored=null) {
   const allowed=["home","catalog","products","cart","profile","roles","recipe","my-bundles","custom-bundle","checkout","thanks"];
   if (!allowed.includes(page) || (page==="recipe" && !S.draft) ||
       (page==="custom-bundle" && !S.customBundle) ||
       (page==="thanks" && !S.receipt) || (page==="checkout" && !Object.keys(S.session.items).length)) page="home";
+  const shop=$("#shop"), from=shop.dataset.route, priorKey=shop.dataset.motionKey;
+  const previous=activeNav, oldDetail=S.detail;
+  if(restored && page===restored.page) {
+    Object.assign(S,{filter:restored.filter||"Все",query:restored.query||"",limit:restored.limit||batch});
+  }
   S.route=page; S.modal=null;
+  S.detail=restored && page===restored.page && (product(restored.detail)||restored.detail==="reference-crab")?restored.detail:null;
+  const key=routeKey(), changed=!!from && priorKey!==key;
+  const back=restored ? (restored.index < (previous?.index??0)) : replace;
+  const mode=page==="cart" && from!=="checkout"?"sheet-in":from==="cart"&&page!=="checkout"?"sheet-out":back?"back":"push";
+  motionGhost?.remove(); pageMotion?.cancel();
+  const ghost=changed?screenSnapshot(shop):null;
   const hash=page==="products" && S.filter!=="Все" ? "#products?"+new URLSearchParams({category:S.filter}) : "#"+page;
-  if (location.hash!==hash) history[replace?"replaceState":"pushState"](null,"",hash);
-  render(); syncVisit(); window.scrollTo(0,0);
+  // Clicking an already-selected tab should not create a duplicate entry.
+  const currentView=previous && navViews.get(previous.id);
+  if(restored && page===restored.page) {
+    activeNav=restored;
+  } else {
+    const same=previous && previous.page===page && currentView?.filter===S.filter && currentView?.query===S.query && !oldDetail;
+    const overwrite=replace||same||!previous||!!oldDetail;
+    activeNav={token:navToken,id:overwrite&&previous?previous.id:crypto.randomUUID(),
+      index:previous?(overwrite?previous.index:previous.index+1):0,...viewState()};
+    history[overwrite?"replaceState":"pushState"]({shopNav:activeNav},"",hash);
+  }
+  render(); syncVisit();
+  if(restored) restoreViewport(restored);
+  else if(changed) window.scrollTo(0,0);
+  animateRoute(shop,ghost,mode);
+  rememberNav();
+}
+function openDetail(id) {
+  rememberNav();
+  S.detail=id;
+  activeNav={token:navToken,id:crypto.randomUUID(),index:(activeNav?.index??0)+1,...viewState()};
+  history.pushState({shopNav:activeNav},"",location.hash);
+  render();rememberNav();
 }
 function navBar() {
   if (!S.session) return "";
   if (S.route === "home" || S.route === "catalog") {
     const cartLabel = S.session.total ? money(S.session.total) : "";
+    if(S.route==="home") return '<nav class="home-dock android-dock" aria-label="Основная навигация">'+
+      button("search",svg("search")+"Поиск","dock-search")+
+      labeled("cart","Корзина · "+money(S.session.total),cartLabel?'<strong>'+cartLabel+'</strong><small>от 67 минут</small>':svg("bag"),
+        "dock-cart"+(cartLabel?" filled":""))+'</nav>';
     return '<nav class="home-dock" aria-label="Основная навигация">'+
       button("search",svg("search")+"Поиск","dock-search")+
       labeled("my-bundles","Мои наборы",svg("sets"),"dock-cart")+
-      labeled("cart","Корзина · "+money(S.session.total),svg("bag")+cartLabel,
-        "dock-cart"+(cartLabel?" filled":""))+'</nav>';
+      labeled("cart","Корзина · "+money(S.session.total),svg("bag")+cartLabel,"dock-cart"+(cartLabel?" filled":""))+'</nav>';
   }
   return '<nav class="bottom-nav" aria-label="Основная навигация">'+
     [["home","home","Главная"],["catalog","catalog","Каталог"],["my-bundles","sets","Мои наборы"],["cart","bag","Корзина"],["profile","user","Профиль"]].map(([p,i,t])=>
@@ -113,54 +245,134 @@ function modes() {
   return '<div class="modes" role="group" aria-label="Режим приложения">'+[["ordinary","Обычный"],["personal","С наборами"]].map(([id,t])=>
     '<button data-action="mode" data-id="'+id+'" aria-pressed="'+(id===S.mode)+'">'+t+'</button>').join("")+'</div>';
 }
-function card(p) {
+function card(p, index=0) {
   const q=S.session.loose_items[p.id] || 0;
   const saved=favorites().includes(p.id);
   const deal=p.available && p.old_price>p.price;
-  return '<article class="catalog-card"><div class="card-photo">'+photo(p)+
+  return '<article class="catalog-card"><div class="card-photo">'+
+    labeled("product-detail","Открыть товар: "+p.name,photo(p,index<8),"card-photo-open",p.id)+
     (deal?'<span class="sale">−'+Math.round((1-p.price/p.old_price)*100)+'%</span>':'')+
     labeled("favorite",saved?"Убрать из сохранённых":"Сохранить товар",svg("heart"),"fav "+(saved?"on":""),p.id)+'</div>'+
-    '<div class="card-name">'+esc(p.name)+'</div><small>'+[esc(p.unit),p.illustrative_photo?"Фото для примера":""].filter(Boolean).join(" · ")+'</small>'+
+    button("product-detail",esc(p.name),"card-name card-name-open",p.id)+'<small>'+[esc(p.unit),p.illustrative_photo?"Фото для примера":""].filter(Boolean).join(" · ")+'</small>'+
     ( !p.available ? '<small>Цена уточняется</small>' : q?'<div class="card-step">'+labeled("less","Уменьшить количество","−","",p.id)+'<b>'+q+' шт.</b>'+labeled("more","Увеличить количество","+","",p.id)+'</div>':
     labeled("more","Добавить в корзину · "+p.name+" · "+money(p.price),
       (deal?'<del>'+p.old_price+'</del> ':'')+money(p.price)+'<b>＋</b>',"price-add",p.id))+'</article>';
 }
+const bundleSizes = ["XS","S","M","L","XL"];
+const bundleView = () => localStorage.getItem("shop.bundleView") || "rows";
+const listView = () => bundleView()!=="showcase";
+const listSize = () => bundleSizes.find(size=>size===localStorage.getItem("shop.bundleSize")) || "M";
+
+const compactLists = () => localStorage.getItem("shop.compactLists")!=="false";
+const expandedLists = new WeakSet();
+
+function bundleSettings() {
+  const choices=(key,options,current)=>'<div class="bundle-options">'+options.map(([value,text])=>
+    '<label><input type="radio" name="'+key+'" value="'+value+'"'+(current===value?' checked':'')+'><span>'+text+'</span></label>'
+  ).join("")+'</div>';
+  return '<div class="bundle-settings"><fieldset><legend>Вид наборов</legend>'+
+    choices("bundleView",[["showcase","Витрина"],["list","Список"],["rows","Две строки"]],bundleView())+
+    '</fieldset><fieldset><legend>Размер фото в списке</legend>'+
+    choices("bundleSize",bundleSizes.map(size=>[size,size]),listSize())+
+    '<small>L — как в витрине</small></fieldset>'+
+    '<label class="compact-setting">Сворачивать список после 3 товаров<input type="checkbox" role="switch" name="compactLists"'+(compactLists()?' checked':'')+'></label>'+
+    (S.mode==="personal" ? '<div>'+button("reset-recommendations","Сбросить исключения товаров","secondary reset-recommendations")+
+      '<small>Просмотренные товары снова появятся в наборах. Корзина не изменится.</small></div>' : '')+'</div>';
+}
+document.addEventListener("change",e=>{
+  if(e.target.matches(".compact-setting input")) {
+    localStorage.setItem("shop.compactLists",String(e.target.checked));
+    S.bundles.forEach(b=>expandedLists.delete(b));
+  }
+  if(e.target.matches('.bundle-settings input[type="radio"]')) {
+    localStorage.setItem("shop."+e.target.name,e.target.value);
+  }
+});
+
+function listCard(b,entries) {
+  const rows=bundleView()==="rows";
+  const collapsible=compactLists() && entries.length>3;
+  const expanded=expandedLists.has(b);
+  const toggle=collapsible ? '<button type="button" class="list-toggle" data-bundle-id="'+esc(b.id)+'" aria-expanded="'+expanded+'">'+
+    (expanded?"Свернуть список":"Раскрыть список")+'</button>' : "";
+  const refresh=S.moreBundles ? labeled("refresh-bundles","Обновить набор",svg("repeat"),"refresh-bundles") : "";
+  return '<div class="bundle-list'+(rows?' two-lines':'')+'" data-size="'+listSize()+'"><div class="bundle-list-head"><h2>Собрали для вас</h2>'+
+    refresh+'<strong>'+money(b.total)+'</strong></div><ul>'+entries.map(([sku,q])=>{
+      const p=product(sku), title=esc([p.name,p.unit].filter(Boolean).join(" · "));
+      const pic=p.image ? photo(p,true,"") : "";
+      const name='<span class="line-name">'+esc(p.name)+'</span>';
+      const amount='<strong>'+money(p.price*q)+'</strong>';
+      const detail=rows
+        ? '<span class="line-copy">'+name+'<span class="line-detail"><small>'+
+          (p.unit?'<span class="pack">'+esc(p.unit)+'</span>':'')+
+          (q>1?q+' × '+money(p.price):'1 шт.')+'</small>'+amount+'</span></span>'
+        : name+(q>1?'<small>×'+q+'</small>':'')+amount;
+      return '<li><button type="button" class="view-product" data-action="product-detail" data-id="'+esc(sku)+'" title="'+title+'">'+pic+detail+'</button></li>';
+    }).join("")+'</ul>'+toggle+'</div>';
+}
 function recCard(b,i) {
   const entries=Object.entries(b.items);
-  return '<article class="bundle tone-'+i+'"><div class="bundle-body"><div class="bundle-title"><h3>'+esc(b.name)+'</h3><strong>'+money(b.total)+'</strong></div>'+
-    '<div class="bundle-pics">'+entries.slice(0,4).map(([sku,q])=>'<div>'+photo(product(sku))+'<i>×'+q+'</i></div>').join("")+'</div>'+
-    '<details class="ingredients" data-bundle-details="'+esc(b.id)+'"><summary>Состав набора · '+entries.length+' поз.</summary><ul>'+entries.map(([sku,q])=>'<li>'+esc(product(sku).name)+' <b>× '+q+'</b></li>').join("")+'</ul></details></div>'+
+  return '<article class="bundle tone-'+i+'">'+(listView()?listCard(b,entries):showcaseCard(b,entries))+
     '<div class="bundle-actions">'+button("bundle-add","Добавить в корзину","primary",b.id)+button("recipe","Изменить состав","secondary",b.id)+'</div></article>';
 }
-function collections(products) {
-  const featured = ["sandwich","croissant","juice","snickers","greens","milk"];
-  const tiles = featured.map(image => products.find(p => p.image === image)).filter(Boolean);
+function showcaseCard(b,entries) {
+  return '<div class="bundle-body"><div class="bundle-title"><strong>'+money(b.total)+'</strong></div>'+
+    '<div class="bundle-card-media"><div class="bundle-pics">'+entries.map(([sku,q])=>{const p=product(sku); const label=[p?.name,p?.unit].filter(Boolean).join(' · ');
+      return '<div><button type="button" class="view-product" data-action="product-detail" data-id="'+esc(sku)+'" title="'+esc(label)+'"'+'>'+(!p.image ? '<span class="bundle-item-name">'+esc(p.name)+'</span>' : photo(p,true,label))+'<i>×'+q+'</i></button></div>';}).join("")+'</div></div><div class="bundle-card-info">'+
+    '<ul class="bundle-contents" aria-label="Состав набора">'+entries.map(([sku,q])=>{
+      const name=esc(product(sku).name);
+      return '<li><span title="'+name+'">'+name+'</span><b>×'+q+'</b></li>';
+    }).join("")+'</ul></div></div>';
+}
+const androidArt = (name, cls="") => '<img class="'+cls+'" src="assets/android-home/'+name+'.jpg" alt="" draggable="false" decoding="async">';
+function collections() {
+  const tiles = [
+    ["Готовая еда","ready","Готовая еда"],
+    ["Наш бренд","brand","Наш бренд"],
+    ["Без лишних трат","saving","Скидки"],
+    ["Это топ!","top","Это топ!"],
+    ["Пригодится!","useful","Пригодится!"],
+    ["Полезное","healthy",vegetableShelf],
+  ];
   return '<section class="collection-section"><h2>Подборки</h2>'+
-    '<div class="collection-rail rail" aria-label="Подборки продуктов">'+tiles.map(p =>
-      button("filter",'<span class="collection-photo">'+photo(p)+'</span><span>'+esc(p.category)+'</span>',
-        "collection-tile",p.category)).join("")+'</div></section>';
+    '<div class="collection-rail rail" aria-label="Подборки продуктов">'+tiles.map(([label,image,filter]) =>
+      button("filter",'<span class="collection-photo">'+androidArt(image)+'</span><span>'+label+'</span>',
+        "collection-tile",filter)).join("")+'</div></section>';
+}
+function androidShelfSample() {
+  return '<article class="catalog-card reference-deal">'+
+    '<div class="card-photo">'+labeled("product-detail","Открыть товар: Крабовый салат Самокат",androidArt("promo-crab"),"card-photo-open","reference-crab")+'<span class="sale">−64%</span></div>'+
+    button("product-detail","Крабовый салат Самокат","card-name card-name-open","reference-crab")+
+    '<small>200 г · <b>Дарим коины</b></small>'+
+    labeled("discount","Открыть скидки",'<del>279</del> 99 ₽ <b>＋</b>',"price-add")+
+    '</article>';
 }
 function home() {
   const products = [...S.products.values()];
   const deals = products.filter(p => p.old_price > p.price);
   const links=[["catalog","catalog","Каталог"],["discount","percent","Скидки"],["new","new","Что нового"],["profile","repeat","Заказывали"],["favorites","heart","Сохранёнки"]];
-  const hero = '<section class="storefront"><div class="storefront-top">'+
+  const hero = '<section class="storefront home-backdrop"><div class="storefront-top">'+
     '<div><strong>Гашека, 7</strong><small>Доставка от 67 минут</small></div>'+
     labeled("profile","Профиль · "+current().name,svg("user"),"hero-profile")+
     '</div><h1>'+button("filter","Что взять к завтраку? "+svg("chevron"),"story-link","К завтраку")+'</h1></section>';
+  const island = '<section class="island-panel" aria-label="Истории, игры и задания">'+
+    labeled("filter","Истории: что взять к завтраку",androidArt("stories"),"android-stories","К завтраку")+
+    '<div class="island-row">'+labeled("new","Что нового",androidArt("tree"),"island-icon")+
+    button("new",'<small>Игры и задания</small><strong>Новый остров! <i>'+svg("chevron")+'</i></strong>',"island-title")+
+    labeled("my-bundles","Мои наборы",androidArt("tasks"),"island-icon")+'</div></section>';
   const shortcuts = '<nav class="shortcuts" aria-label="Разделы магазина">'+links.map(([a,i,t]) =>
     button(a,'<span class="nav-circle">'+svg(i)+'</span>'+t,"shortcut")).join("")+'</nav>';
-  const offers = S.mode==="personal" ? '<section><div class="section-head"><h2>Собрали для вас</h2>'+
-    (S.moreBundles ? button("refresh-bundles",svg("repeat")+"Обновить","refresh-bundles") : '<span class="rec-context">Все наборы просмотрены</span>')+'</div>'+
-    '<div class="rec-context">По истории покупок · '+esc(current().name)+'</div>'+
+  const offers = S.mode==="personal" && S.bundles.length ? '<section>'+(listView()?'':'<div class="section-head"><h2>Собрали для вас</h2>'+
+    (S.moreBundles ? button("refresh-bundles",svg("repeat")+"Обновить","refresh-bundles") : '<span class="rec-context">Все наборы просмотрены</span>')+'</div>')+
     '<div class="bundles rail">'+S.bundles.map(recCard).join("")+'</div></section>' : "";
-  const saleShelf = deals.length ? '<section><div class="section-head"><h2>Выгодная полка</h2>'+
-    button("discount","Больше "+svg("chevron"),"shelf-more")+'</div><div class="deal-rail rail">'+
-    button("discount",'<span>Все скидки<br>и акции</span><strong>до −'+Math.max(...deals.map(p=>Math.round(100*(1-p.price/p.old_price))))+'%</strong>',"sale-ticket")+
-    deals.slice(0,6).map(card).join("")+'</div></section>' : "";
+  const saleShelf = '<section class="android-shelf"><div class="section-head"><h2>Выгодная полка</h2>'+
+    button("discount","Больше <i>"+svg("chevron")+"</i>","shelf-more")+'</div><div class="deal-rail rail">'+
+    labeled("discount","Все скидки и акции",androidArt("sale"),"sale-ticket")+
+    androidShelfSample()+
+    deals.slice(0,6).map(card).join("")+'</div></section>';
   const ownBundles = '<div class="own-bundle-links">'+button("new-custom-bundle","Создать свой набор","primary")+
     button("my-bundles","Мои наборы","text-btn")+'</div>';
-  return hero+'<div class="store-sheet">'+shortcuts+collections(products)+ownBundles+offers+saleShelf+
+  return hero+'<div class="store-sheet">'+island+shortcuts+collections()+ownBundles+offers+saleShelf+
     '<section><div class="section-head"><h2>Каталог товаров</h2>'+
     button("filter","Все товары","text-btn","Все")+'</div>'+categories(false)+'<div class="cards">'+
     products.slice(0,8).map(card).join("")+'</div>'+button("catalog","Открыть весь каталог","catalog-all")+
@@ -176,11 +388,14 @@ function matches(p,f) {
   if(f==="Скидки") return p.old_price>p.price;
   if(f==="Новинки") return p.new;
   if(f==="Сохранёнки") return favorites().includes(p.id);
-  if(f==="К завтраку") return p.category==="Завтраки" || ["coffee","croissant","yogurt","milk"].includes(p.image);
+  if(f==="Наш бренд") return /самокат/i.test(p.name);
+  if(f==="Это топ!") return p.old_price>p.price || p.new;
+  if(f==="Пригодится!") return /дом|уборк|гигиен|уход|бытов|праздник/i.test([p.category,p.department,p.group].join(" "));
+  if(f==="К завтраку") return p.category==="Завтраки" || ["ax-07830bc33eee353f","ax-622376dbf71091f5","ax-33bd43ae29341205","ax-06491e8110dffddd"].includes(p.id);
   return f==="Все" || p.category===f || p.department===f;
 }
 function pageHead(title,back="home") {
-  return '<div class="page-head">'+labeled(back,"Назад",svg("back"),"back white-back")+'<h1>'+esc(title)+'</h1></div>';
+  return '<div class="page-head">'+labeled("navigate-back","Назад",svg("back"),"back white-back",back)+'<h1>'+esc(title)+'</h1></div>';
 }
 function searchBox(value,placeholder,id) {
   return '<label class="find">'+svg("search")+'<input id="'+id+'" autocomplete="off" type="search" aria-label="'+placeholder+'" placeholder="'+placeholder+'" value="'+esc(value)+'"></label>';
@@ -208,9 +423,14 @@ function catalogPage() {
   const products = [...S.products.values()];
   const tiles = new Map();
   for (const p of products) {
-    if (!tiles.has(p.category)) tiles.set(p.category,p);
+    if (!tiles.has(p.category) || ((!tiles.get(p.category).image || tiles.get(p.category).illustrative_photo) && p.image && !p.illustrative_photo)) tiles.set(p.category,p);
   }
-  const tile = (label,p) => button("filter",'<span>'+esc(label)+'</span>'+photo(p),"category-tile",label);
+  const tile = (label,p) => {
+    const cover=window.samokatCatalogCovers?.[label];
+    const official=cover && /^[a-z0-9-]+[.](?:jpg|png|webp)$/.test(cover);
+    const art=official?'<img src="assets/official-categories/'+esc(cover)+'" alt="" loading="lazy" decoding="async">':photo(p);
+    return button("filter",'<span>'+esc(label)+'</span>'+art,"category-tile"+(official?" has-official-cover":""),label);
+  };
   const featured = [[vegetableShelf,"carrot"],["Скидки","croissant"],["К завтраку","syrniki"],["Новинки","sandwich"]];
   return pageHead("Каталог")+'<div class="category-grid">'+featured.map(([label,image]) =>
     tile(label,products.find(p=>p.image===image))).join("")+'</div>'+
@@ -251,7 +471,7 @@ function availableBundleItems(bundle) {
 
 function myBundlesPage() {
   const bundles = savedBundles();
-  const heading = pageHead("Мои наборы") +
+  const heading = pageHead("Мои наборы") + 
     button("new-custom-bundle","Создать свой набор","primary");
   if (!bundles.length) {
     return '<section class="narrow">'+heading+
@@ -261,15 +481,15 @@ function myBundlesPage() {
     const available = availableBundleItems(bundle);
     const entries = Object.entries(bundle.items);
     const hasMissing = Object.keys(available).length !== entries.length;
-    return '<article class="bundle"><div class="bundle-title"><h3>'+esc(bundle.name)+'</h3><strong>'+
+    return '<article class="bundle"><div class="bundle-body"><div class="bundle-title"><h3>'+esc(bundle.name)+'</h3><strong>'+
       (hasMissing ? "" : money(total(available)))+'</strong></div>'+
-      '<div class="bundle-pics">'+entries.filter(([sku])=>product(sku)).slice(0,4)
-        .map(([sku,q])=>'<div>'+photo(product(sku))+'<i>×'+q+'</i></div>').join("")+'</div>'+
+      '<div class="bundle-card-media"><div class="bundle-pics">'+entries.filter(([sku])=>product(sku)).slice(0,4)
+        .map(([sku,q])=>'<div>'+photo(product(sku))+'<i>×'+q+'</i></div>').join("")+'</div></div><div class="bundle-card-info">'+
       '<details class="ingredients" data-bundle-details="'+esc(bundle.id)+'"><summary>Состав набора · '+entries.length+' поз.</summary><ul>'+
       entries.map(([sku,q])=>'<li>'+esc(product(sku)?.name || "Товар больше не в каталоге")+
         ' <b>× '+q+'</b></li>').join("")+'</ul></details>'+
       (hasMissing ? '<p class="rec-context own-bundle-note">Некоторые товары недоступны. Измените состав.</p>' : '')+
-      '<div class="bundle-actions"><button type="button" class="primary" data-action="add-custom-bundle" data-id="'+
+      '</div></div><div class="bundle-actions"><button type="button" class="primary" data-action="add-custom-bundle" data-id="'+
       esc(bundle.id)+'"'+(hasMissing ? ' disabled' : '')+'>Добавить в корзину</button>'+
       button("edit-custom-bundle","Изменить","secondary",bundle.id)+
       button("delete-custom-bundle","Удалить","own-bundle-delete",bundle.id)+'</div></article>';
@@ -304,7 +524,7 @@ function cartRows() {
 }
 function basketPage(editor) {
   const items=editor?S.draft:S.session.items, filled=Object.keys(items).length>0;
-  return '<section class="narrow">'+pageHead(editor?S.selected.name:"Корзина")+
+  return '<section class="narrow">'+pageHead(editor?"Изменить состав":"Корзина")+
     '<div class="rec-context">'+(editor?"Измените продукты или количество упаковок":esc(current().name)+" · "+(S.mode==="ordinary"?"Обычный режим":"С наборами"))+'</div>'+
     (filled?(editor?Object.entries(items).map(([k,q])=>row(k,q)).join(""):cartRows()):'<div class="empty">'+svg("bag")+'<h3>'+(editor?"В наборе пока пусто":"Корзина пуста")+'</h3></div>')+
     button(editor?"pick":"catalog","＋ Добавить продукты","add-product")+
@@ -318,7 +538,7 @@ function checkoutPage() {
 }
 function profilePage() {
   return '<section class="narrow">'+pageHead("Профиль")+ '<div class="person"><span class="avatar">'+esc(current().name[0])+'</span><div><h2>'+esc(current().name)+'</h2><p>'+esc(current().occupation)+'</p></div>'+
-    button("roles","Сменить","secondary")+'</div><div class="section-head"><h3>Режим приложения</h3>'+modes()+'</div>'+(window.pagesRequest ? button('download-metrics','Скачать журнал эксперимента','secondary') : '')+'<h2>История заказов</h2>'+
+    button("roles","Сменить","secondary")+'</div><div class="section-head"><h3>Режим приложения</h3>'+modes()+'</div>'+bundleSettings()+(window.pagesRequest ? button('download-metrics','Скачать журнал эксперимента','secondary') : '')+'<h2>История заказов</h2>'+
     S.orders.map(o=>'<details class="order"><summary><span>'+date(o.ordered_at)+'<small>'+Object.keys(o.items).length+' поз. · '+(o.demo_seed?'Из демоистории':'Оформлен')+'</small></span><b>'+money(o.total_rub)+'</b></summary>'+
       Object.entries(o.items).map(([k,q])=>'<div class="preview-line"><span>'+esc(product(k).name)+' × '+q+'</span><strong>'+money(o.prices[k]*q)+'</strong></div>').join("")+'</details>').join("")+'</section>';
 }
@@ -337,6 +557,26 @@ function picker() {
   return '<dialog id="picker" aria-labelledby="picker-title"><div class="dialog-head"><h2 id="picker-title">'+(S.modal.sku?"Заменить товар":"Добавить товар")+'</h2>'+labeled("close","Закрыть",svg("close"),"back white-back")+'</div>'+
     searchBox(S.modal.query,"Поиск по каталогу","picker-search")+'<div class="picker-list" id="picker-list">'+pickerRows()+'</div></dialog>';
 }
+function productDetail() {
+  const mock=S.detail==="reference-crab";
+  const p=mock?{id:S.detail,name:"Крабовый салат Самокат",unit:"200 г",price:99,old_price:279}:product(S.detail);
+  if(!p) return "";
+  const q=S.session.loose_items[p.id]||0, saved=favorites().includes(p.id);
+  const old=p.old_price>p.price?'<del>'+money(p.old_price)+'</del> ':'';
+  const actions=mock?button("detail-discount","Посмотреть скидки","primary"):!p.available?'<p class="product-detail-unavailable">Товар недоступен</p>':
+    q?'<div class="card-step">'+labeled("less","Уменьшить количество","−","",p.id)+'<b>'+q+' шт.</b>'+
+      labeled("more","Увеличить количество","+","",p.id)+'</div>':
+    labeled("more","Добавить в корзину",old+money(p.price)+'<b>＋</b>',"price-add",p.id);
+  return '<dialog id="product-detail" aria-labelledby="product-detail-title">'+
+    '<div class="product-detail-photo">'+(mock?androidArt("promo-crab"):photo(p,true,p.name))+
+    labeled("close-detail","Закрыть",svg("close"),"back white-back product-detail-close")+
+    (mock?"":labeled("favorite",saved?"Убрать из сохранённых":"Сохранить товар",svg("heart"),"fav "+(saved?"on":""),p.id))+'</div>'+
+    '<div class="product-detail-info"><h2 id="product-detail-title">'+esc(p.name)+'</h2>'+
+    '<p class="product-detail-unit">'+[p.unit,p.category,p.illustrative_photo?"Фото для примера":""].filter(Boolean).map(esc).join(" · ")+'</p>'+
+    (mock?'<p class="rec-context">Пример акции. В текущем каталоге этого товара нет.</p>':'')+
+    (mock || q || !p.available?'<p class="product-detail-price">'+old+money(p.price)+'</p>':'')+
+    '</div><div class="product-detail-actions">'+actions+'</div></dialog>';
+}
 function thanks() {
   return '<section class="thanks"><div class="success-icon">✓</div><h1>Заказ оформлен</h1><p>Покупка на '+money(S.receipt.total_rub)+' сохранена в истории.</p>'+button("profile","Посмотреть заказ","primary")+button("home","На главную","secondary")+'</section>';
 }
@@ -345,19 +585,48 @@ const pages={home,catalog:catalogPage,products:productsPage,cart:()=>basketPage(
   "my-bundles":myBundlesPage,"custom-bundle":customBundlePage};
 function render() {
   const shop = $("#shop");
-  const samePage = shop.dataset.route === S.route;
+  const samePage = shop.dataset.route === S.route && shop.dataset.motionKey === routeKey();
+  const previousDialog=shop.querySelector("dialog[open]");
+  const dialogId=previousDialog?.id, dialogScroll=previousDialog?.scrollTop||0;
+  const pickerScroll=shop.querySelector("#picker-list")?.scrollTop||0;
+  const quantityBefore=new Map(samePage?[...shop.querySelectorAll(".catalog-card")].map(c=>[
+     c.querySelector("[data-action='product-detail']")?.dataset.id,
+     c.querySelector(".card-step b")?.textContent||""
+  ]):[]);
+  const cartBefore=shop.querySelector(".dock-cart")?.textContent;
+  shop.dataset.motionKey=routeKey();
   const expandedBundles = new Set(samePage
     ? [...shop.querySelectorAll("details[data-bundle-details][open]")].map(el => el.dataset.bundleDetails) : []);
   const scroll = samePage
     ? [...shop.querySelectorAll(".rail")].map(el => el.scrollLeft) : [];
   shop.dataset.route = S.route;
-  shop.innerHTML='<main class="page">'+pages[S.route]()+'</main>'+navBar()+(S.modal?picker():"");
+  shop.innerHTML='<main class="page">'+pages[S.route]()+'</main>'+navBar()+(S.modal?picker():"")+(S.detail?productDetail():"");
   shop.querySelectorAll(".rail").forEach((el,i) => { el.scrollLeft=scroll[i] || 0; });
   shop.querySelectorAll("details[data-bundle-details]").forEach(el => {
     el.open = expandedBundles.has(el.dataset.bundleDetails);
   });
   if (!S.session) $("#entry-profile").showModal();
   if (S.modal) $("#picker").showModal();
+  if (S.detail) $("#product-detail")?.showModal();
+  const currentDialog=shop.querySelector("dialog[open]");
+  if(currentDialog && currentDialog.id===dialogId) {
+    currentDialog.scrollTop=dialogScroll;
+    const list=shop.querySelector("#picker-list");if(list)list.scrollTop=pickerScroll;
+  } else if(currentDialog && !reduceMotion()) {
+    currentDialog.classList.add("motion-sheet-enter");
+  }
+  if(samePage && !reduceMotion()) {
+    shop.querySelectorAll(".catalog-card").forEach(c=>{
+      const id=c.querySelector("[data-action='product-detail']")?.dataset.id;
+      const after=c.querySelector(".card-step b")?.textContent||"";
+      if(quantityBefore.has(id)&&quantityBefore.get(id)!==after) {
+        const control=c.querySelector(".card-step,.price-add");
+        control?.animate([{transform:"scale(.90)",opacity:.75},{transform:"scale(1.035)",opacity:1},{transform:"scale(1)",opacity:1}],{duration:225,easing:motionCurve});
+      }
+    });
+    const cart=shop.querySelector(".dock-cart");
+    if(cart&&cartBefore!=null&&cartBefore!==cart.textContent)cart.animate([{transform:"scale(.88)"},{transform:"scale(1.06)"},{transform:"scale(1)"}],{duration:250,easing:motionCurve});
+  }
 }
 function setQty(items,sku,q) {
   if(q>999) throw new Error("Максимум 999 упаковок одного товара");
@@ -390,7 +659,7 @@ function saveCustomBundle() {
   const id = draft.id || crypto.randomUUID();
   localStorage.setItem(bundleKey(id), JSON.stringify({id, name, items:draft.items, updatedAt:Date.now()}));
   S.customBundle = null;
-  route("my-bundles",true);
+  appBack("my-bundles");
   notify("Набор сохранён");
 }
 
@@ -404,6 +673,13 @@ function editableItems(groupId) {
 }
 
 async function run(a,id,groupId) {
+  rememberNav();
+  if(a==="navigate-back") return appBack(id);
+  if(a==="product-detail" && (product(id) || id==="reference-crab")) {
+    return openDetail(id);
+  }
+  if(a==="close-detail") return appBack();
+  if(a==="detail-discount") {S.filter="Скидки"; S.query=""; S.limit=batch; return route("products");}
   if (a === "download-metrics") {
     const events = await api("/api/metrics");
     const file = new Blob([JSON.stringify(events, null, 2)], {type:"application/json"});
@@ -453,22 +729,22 @@ async function run(a,id,groupId) {
     notify("Набор добавлен в корзину");
     return render();
   }
+  if(a==="reset-recommendations") {
+    const page=await api(here("recommendations/reset"),"POST",{version:S.bundleVersion});
+    Object.assign(S,{bundles:page.bundles,bundleVersion:page.version,moreBundles:page.has_more});
+    notify("Исключения сброшены");
+    return;
+  }
   if(a==="refresh-bundles") {
-    const control=$('[data-action="refresh-bundles"]');
+    const control=$(".refresh-bundles");
     control.disabled=true;
-    control.textContent="Обновляем…";
     try {
       const page=await api(here("recommendations/refresh"),"POST",{version:S.bundleVersion});
       Object.assign(S,{bundles:page.bundles,bundleVersion:page.version,moreBundles:page.has_more});
       render();
-      const shelf=$(".bundles");
-      if(shelf) shelf.scrollLeft=0;
-      $('[data-action="refresh-bundles"]')?.focus({preventScroll:true});
-      notify("Наборы обновлены");
-    } finally {
-      control.disabled=false;
-      control.innerHTML=svg("repeat")+"Обновить";
-    }
+      $(".refresh-bundles")?.focus({preventScroll:true});
+      if(!page.has_more) notify("Все наборы просмотрены");
+    } finally { control.disabled=false; }
     return;
   }
   if(a==="more-results") {S.limit+=batch; $("#results").innerHTML=results(); return;}
@@ -501,7 +777,7 @@ async function run(a,id,groupId) {
     return render();
   }
   if(a==="replace" || a==="pick") {S.modal={sku:a==="replace"?id:null,query:"",limit:batch,groupId}; return render();}
-  if(a==="close") {S.modal=null; return render();}
+  if(a==="close") {await dismissMotion(); S.modal=null; return render();}
   if(a==="select") {
     const custom=S.route==="custom-bundle", editor=S.route==="recipe";
     const group = S.modal.groupId;
@@ -510,7 +786,7 @@ async function run(a,id,groupId) {
     if(old) delete after[old]; setQty(after,id,(after[id]||0)+qty);
     if(custom) S.customBundle.items=after;
     else if(editor) await edit(before,after,old?"replace":"add"); else await update(after,group ? {group_id:group} : undefined);
-    S.modal=null; return render();
+    await dismissMotion(); S.modal=null; return render();
   }
   if(a==="favorite") {
     const fav=new Set(favorites()); if(fav.has(id)) fav.delete(id); else fav.add(id);
@@ -534,17 +810,26 @@ async function guarded(fn) {
       try {await enter(S.uid,S.mode); route("cart",true);} catch {}
     }
     notify(e.message || "Проверьте соединение");
-  } finally {busy=false; $("#shop").removeAttribute("aria-busy");}
+  } finally {busy=false; $("#shop").removeAttribute("aria-busy");if(pendingPop)queueMicrotask(syncHistory);}
 }
 document.addEventListener("click",e=>{
+  const toggle=e.target.closest(".list-toggle");
+  if(toggle){
+    const bundle=S.bundles.find(b=>String(b.id)===toggle.dataset.bundleId);
+    const expand=!expandedLists.has(bundle);
+    if(expand) expandedLists.add(bundle); else expandedLists.delete(bundle);
+    toggle.setAttribute("aria-expanded",String(expand));
+    toggle.textContent=expand?"Свернуть список":"Раскрыть список";
+    return;
+  }
   const b=e.target.closest("[data-action]");
   if(b && !b.disabled) guarded(()=>run(b.dataset.action,b.dataset.id,b.closest("[data-cart-group]")?.dataset.cartGroup));
-  else if(e.target.id==="picker" && e.target===e.currentTarget?.activeElement) {
+  else if((e.target.id==="picker" || e.target.id==="product-detail") && e.target===e.currentTarget?.activeElement) {
     const r=e.target.getBoundingClientRect();
-    if(e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom) guarded(()=>run("close"));
+    if(e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom) guarded(()=>run(e.target.id==="picker"?"close":"close-detail"));
   }
 });
-document.addEventListener("cancel",e=>{if(e.target.id==="entry-profile"){e.preventDefault(); return;} if(e.target.id==="picker"){e.preventDefault(); guarded(()=>run("close"));}},true);
+document.addEventListener("cancel",e=>{if(e.target.id==="entry-profile"){e.preventDefault(); return;} if(e.target.id==="picker" || e.target.id==="product-detail"){e.preventDefault(); guarded(()=>run(e.target.id==="picker"?"close":"close-detail"));}},true);
 document.addEventListener("submit",e=>{
   if (e.target.id !== "custom-bundle-form") return;
   e.preventDefault();
@@ -564,18 +849,30 @@ function readRoute() {
   }
   return page || "home";
 }
-window.addEventListener("popstate",()=>guarded(async()=>{
-  if (!S.session) return;
-  const page=readRoute();
-  if(S.receipt && page!=="thanks") await enter(S.uid,S.mode);
-  route(page,true);
-}));
+let pendingPop=false;
+async function syncHistory() {
+  if(!S.session)return;
+  if(busy){pendingPop=true;return;}
+  pendingPop=false;
+  await guarded(async()=>{
+    rememberNav();
+    const state=history.state?.shopNav;
+    const view=state?.token===navToken?(navViews.get(state.id)||state):null;
+    const page=view?.page||readRoute();
+    const oldDetail=S.detail;
+    if(oldDetail && oldDetail!==view?.detail) await dismissMotion();
+    if(S.receipt && page!=="thanks") await enter(S.uid,S.mode);
+    route(page,true,view);
+    if(oldDetail && !S.detail) [...document.querySelectorAll('[data-action="product-detail"]')].find(el=>el.dataset.id===oldDetail)?.focus({preventScroll:true});
+  });
+}
+window.addEventListener("popstate",syncHistory);
 async function init() {
   const [users,products]=await Promise.all([api("/api/users"),api("/api/catalog")]);
   S.limit=batch;
   for(const p of products) p.searchText=norm([p.name,p.category,p.department,p.group,...p.sections].join(" "));
   S.users=users; S.products=new Map(products.map(p=>[p.id,p]));
-  S.route="roles";
-  render();
+  await enter(users.some(u=>u.id===S.uid) ? S.uid : users[0].id, "personal");
+  route(readRoute(),true);
 }
 init().catch(()=>{$("#shop").innerHTML='<div class="loading"><h2>Магазин временно недоступен</h2><p>Обновите страницу и проверьте, разрешено ли браузеру сохранять данные сайта.</p><button class="primary" onclick="location.reload()">Попробовать снова</button></div>';});

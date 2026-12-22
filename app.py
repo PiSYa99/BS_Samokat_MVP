@@ -91,6 +91,11 @@ def refresh_recommendations(sid: str, body: Refresh):
     return service.refresh_recommendations(sid, body)
 
 
+@app.post("/api/sessions/{sid}/recommendations/reset")
+def reset_recommendations(sid: str, body: Refresh):
+    return service.reset_recommendations(sid, body)
+
+
 @app.get("/api/sessions/{sid}/recommendations")
 def recommendations(sid: str, exclude: Annotated[list[str] | None, Query()] = None):
     return service.recommendations(sid, exclude)
@@ -134,7 +139,7 @@ async def shop_error(request, exc):
 @app.get("/", response_class=HTMLResponse)
 def homepage():
     return (store.ROOT / "docs/index.html").read_text().replace(
-        '<script defer src="pages-client.js?v=cart-groups-1"></script>', ''
+        '<script defer src="pages-client.js?v=reset1"></script>', ''
     )
 
 
