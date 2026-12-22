@@ -34,22 +34,6 @@
     "sku": "chipsy-lay-s-syr-140-g"
   },
   {
-    "file": "web/assets/coffee.jpg",
-    "source": "Public Domain Pictures",
-    "page": "https://www.publicdomainpictures.net/en/view-image.php?image=68913&picture=grounds-coffee",
-    "image_url": "https://www.publicdomainpictures.net/pictures/70000/velka/grounds-coffee.jpg",
-    "sku": "ax-07830bc33eee353f",
-    "note": "Молотый кофе без упаковки."
-  },
-  {
-    "file": "web/assets/cola.jpg",
-    "source": "Т—Ж",
-    "page": "https://t-j.ru/cola-for-all/",
-    "image_url": "https://opis-cdn.tinkoffjournal.ru/mercury/cola-for-all-9.id5innhy6gsq..jpg",
-    "sku": "kola-samokat-bez-sakhara-s-gazom-2-l",
-    "note": "Та же марка и объём. На снимке классическая кола."
-  },
-  {
     "sku": "ax-549bcb0a99b6c147",
     "file": "web/assets/cream.jpg",
     "source": "ProStore",
@@ -186,5 +170,29 @@
     "page": "https://varus.ua/pomidor-gilka-pan-ovoch-fasovaniy-600g-sht",
     "image_url": "https://varus.ua/img/product/1140/1140/2561733",
     "note": "Иллюстративная фотография овоща без упаковки."
+  },
+  {
+    "sku": "ax-07830bc33eee353f",
+    "name": "Молотый кофе Самокат, Никарагуа, арабика, средняя обжарка 150 г",
+    "page": "https://megamarket.ru/catalog/details/molotyy-kofe-samokat-nikaragua-arabika-srednyaya-obzharka-150-g-100074441690_13576/",
+    "image_url": "https://main-cdn.sbermegamarket.ru/big2/hlr-system/420/834/054/611/124/100074441690b0.jpg",
+    "source": "megamarket.ru",
+    "file": "docs/assets/coffee.jpg"
+  },
+  {
+    "sku": "kola-samokat-bez-sakhara-s-gazom-2-l",
+    "name": "Кола Самокат, без сахара, с газом 2 л",
+    "page": "https://megamarket.ru/catalog/details/kola-samokat-bez-sahara-s-gazom-2-l-100063258368_13576/",
+    "image_url": "https://main-cdn.sbermegamarket.ru/big2/hlr-system/242/368/426/281/855/100063258368b0.jpg",
+    "source": "megamarket.ru",
+    "file": "docs/assets/cola.jpg"
+  },
+  {
+    "sku": "salatnyy-miks-belaya-dacha-toskana-frisse-romano-radichcho-140-g",
+    "name": "Салатный микс Белая дача, Тоскана, фриссе, романо, радиччо 140 г",
+    "page": "https://megamarket.ru/catalog/details/salatnyy-miks-belaya-dacha-toskana-frisse-romano-radichcho-140-g-100075185648_13576/",
+    "image_url": "https://main-cdn.sbermegamarket.ru/big2/hlr-system/134/430/594/354/174/4/100075185648b0.jpg",
+    "source": "megamarket.ru",
+    "file": "docs/assets/greens.jpg"
   }
 ]

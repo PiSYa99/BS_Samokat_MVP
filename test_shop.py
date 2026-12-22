@@ -1,5 +1,4 @@
 """Regression checks for the v4 adapter, persistent cart and experiment log."""
-from itertools import permutations
 import csv
 import io
 import tempfile
@@ -70,8 +69,7 @@ class ShopTest(unittest.TestCase):
         for u in app.users():
             s = self.start(u["id"])
             bundles = app.recommendations(s["id"])
-            self.assertEqual(len(bundles), 2)
-            self.assertFalse(bundles[0]["items"].keys() & bundles[1]["items"].keys())
+            self.assertEqual(len(bundles), 1)
             signatures.add(tuple(sorted(bundles[0]["items"])))
             for b in bundles:
                 self.assertEqual(b["history_orders"], self.counts[u["id"]])
@@ -120,53 +118,77 @@ class ShopTest(unittest.TestCase):
                 previous = {sku for b in first for sku in b["items"]}
                 cart = self.change(app.cart(sid), {next(iter(previous)): 1})
                 refreshed = app.recommendations(sid, list(previous))
-                self.assertEqual(len(refreshed), 2)
+                self.assertLessEqual(len(refreshed), 1)
                 for b in refreshed:
                     self.assertFalse(previous.intersection(b["items"]))
                     self.assertEqual(b["history_orders"], self.counts[user["id"]])
                 self.assertEqual(cart, app.cart(sid))
-                self.change(cart, refreshed[0]["items"], refreshed[0]["id"])
+                if refreshed:
+                    self.change(cart, refreshed[0]["items"], refreshed[0]["id"])
         ordinary = self.start(mode="ordinary")
         self.assertEqual(app.recommendations(ordinary["id"], []), [])
 
-    def test_multiple_refreshes_never_repeat_a_composition(self):
+    def test_offer_is_the_exact_prediction_and_survives_reload(self):
         for user in app.users():
             with self.subTest(user=user["id"]):
                 sid = self.start(user["id"])["id"]
-                cart = app.cart(sid)
-                page = app.current_recommendations(sid)
-                seen = set()
-                count = 0
-                while True:
-                    count += 1
-                    self.assertEqual(len(page["bundles"]), 2)
-                    left, right = page["bundles"]
-                    self.assertTrue(left["items"].keys().isdisjoint(right["items"]))
-                    for bundle in (left, right):
-                        self.assertEqual(bundle["total"], store.total(bundle["items"]))
-                    for bundle in page["bundles"]:
-                        self.assertGreaterEqual(len(bundle["items"]), 3)
-                        slots = store.MEALS[bundle["name"]]
-                        self.assertEqual(len(slots), len(bundle["items"]))
-                        self.assertTrue(any(all(role in store.meal_roles(sku)
-                                                for role, sku in zip(slots, order))
-                                            for order in permutations(bundle["items"])))
-                        composition = frozenset(bundle["items"])
-                        self.assertNotIn(composition, seen)
-                        seen.add(composition)
-                    self.assertEqual(app.current_recommendations(sid), page)
-                    request = app.Refresh(version=page["version"])
-                    if not page["has_more"]:
-                        break
-                    page = app.refresh_recommendations(sid, request)
-                    self.assertEqual(app.refresh_recommendations(sid, request), page)
-                self.assertGreaterEqual(count, 8)
+                results = []
+                predict = store.ENGINE.predict
+                def observe(*args, **kwargs):
+                    result = predict(*args, **kwargs)
+                    results.append(result)
+                    return result
+                with patch.object(store.ENGINE, "predict", side_effect=observe):
+                    page = app.current_recommendations(sid)
+                result, = results
+                offer, = page["bundles"]
+                expected = [(line["product_id"], line["quantity"]) for line in result["items"]]
+                self.assertEqual(list(offer["items"].items()), expected)
+                self.assertEqual(offer["total"], result["total_rub"])
+                self.assertTrue(page["has_more"])
                 store.initialize()
-                self.assertEqual(app.current_recommendations(sid), page)
-                self.assertEqual(app.refresh_recommendations(sid, request), page)
-                self.assertEqual(app.cart(sid), cart)
-                bundle = page["bundles"][0]
-                self.change(cart, bundle["items"], bundle["id"])
+                saved = app.current_recommendations(sid)
+                self.assertEqual(list(saved["bundles"][0]["items"].items()), expected)
+                request = app.Refresh(version=page["version"])
+                following = app.refresh_recommendations(sid, request)
+                self.assertTrue(offer["items"].keys().isdisjoint(following["bundles"][0]["items"]))
+                self.assertEqual(app.refresh_recommendations(sid, request), following)
+                self.assertEqual(app.current_recommendations(sid), following)
+                cart = self.change(app.cart(sid), offer["items"], offer["id"])
+                self.assertEqual(cart["items"], dict(expected))
+
+    def test_reset_only_clears_current_sessions_refresh_exclusions(self):
+        sid = self.start()["id"]
+        other = self.start("ev")["id"]
+        first = app.current_recommendations(sid)
+        def advance(key):
+            version = app.current_recommendations(key)["version"]
+            return app.refresh_recommendations(key, app.Refresh(version=version))
+        untouched = advance(other)
+        offer = advance(sid)["bundles"][0]
+        cart = self.change(app.cart(sid), offer["items"], offer["id"])
+        orders = app.orders("katya")
+        advance(sid)
+        with patch.object(store, "generate", return_value=[]):
+            last = advance(sid)
+        self.assertFalse(last["has_more"])
+        request = app.Refresh(version=last["version"])
+        self.assertEqual(app.reset_recommendations(sid, request), first)
+        self.assertEqual(app.reset_recommendations(sid, request), first)
+        self.assertEqual(app.current_recommendations(sid), first)
+        self.assertEqual(app.current_recommendations(other), untouched)
+        self.assertEqual(app.cart(sid), cart)
+        self.assertEqual(app.orders("katya"), orders)
+        with patch.object(store, "generate", wraps=store.generate) as predict:
+            advance(sid)
+            self.assertEqual(predict.call_args.args[2], set(first["bundles"][0]["items"]))
+
+    def test_old_meal_pages_are_invalidated(self):
+        sid = self.start()["id"]
+        page = app.current_recommendations(sid)
+        with store.database(True) as db:
+            db.execute("UPDATE recommendation_pages SET latest_order=replace(latest_order,'prediction-v2/','meals-v1/'),pages='[[]]' WHERE session_id=?", (sid,))
+        self.assertEqual(app.current_recommendations(sid)["bundles"], page["bundles"])
 
     def test_checkout_records_edits_and_feedback(self):
         s = self.start()
@@ -228,8 +250,12 @@ class ShopTest(unittest.TestCase):
     def test_new_purchases_change_predicted_products(self):
         user = "dima"
         personal = self.start(user)
-        new_items = {sku: 2 for sku, p in store.PRODUCTS.items()
-                     if p["image"] in ("greens", "salmon", "eggs")}
+        # Select the same products even when the presentation assets change.
+        new_items = {sku: 2 for sku in (
+            "salatnyy-miks-belaya-dacha-toskana-frisse-romano-radichcho-140-g",
+            "ax-1467e2d86b567533",
+            "ax-eee364ab91d62663",
+        )}
         previous = app.recommendations(personal["id"])[0]["items"]
         self.assertFalse(previous.keys() & new_items.keys())
         for _ in range(4):

@@ -8,9 +8,6 @@ import json
 import os
 import sqlite3
 import sys
-from collections import Counter, defaultdict
-from itertools import combinations, product
-from math import log1p
 from zoneinfo import ZoneInfo
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -155,58 +152,6 @@ def history(db, uid):
                  prices=json.loads(r["prices"]), demo_seed=r["session_id"] is None) for r in rows]
 
 
-# Each slot describes a different use in a meal. Product IDs and profiles are
-# deliberately absent: the shopper's own orders supply the candidate products.
-MEALS = {
-    "Каша с молоком и фруктами": ("cereal", "milk", "fruit"),
-    "К семейному завтраку": ("bread", "eggs", "dairy"),
-    "На завтрак с фруктами": ("breakfast", "dairy", "fruit"),
-    "Для домашнего ужина": ("protein", "starch", "vegetable"),
-    "Рыба с яйцом и зеленью": ("fish", "eggs", "vegetable"),
-    "На обед": ("lunch", "side", "drink"),
-    "На обед с выпечкой": ("lunch", "pastry", "drink"),
-    "К кино": ("pizza", "movie_snack", "cold_drink"),
-    "На быстрый перекус": ("quick_meal", "snack", "cold_drink"),
-}
-
-GROUP_ROLES = {
-    "Молоко коровье": ("milk", "dairy"), "Йогурт": ("dairy",), "Творог": ("dairy",),
-    "Хлеб": ("bread", "breakfast"), "Яйца куриные": ("eggs", "breakfast"),
-    "Овсяные хлопья": ("cereal", "breakfast"), "Готовые сырники": ("breakfast",),
-    "Яблоки": ("fruit",), "Бананы": ("fruit",), "Мандарины": ("fruit",),
-    "Куриное филе": ("protein",), "Сухие макароны": ("starch",), "Картофель": ("starch",),
-    "Огурцы": ("vegetable",), "Морковь": ("vegetable",), "Помидоры": ("vegetable",),
-    "Готовые супы": ("lunch",), "Готовая паста и лазанья": ("lunch",),
-    "Бургеры и сэндвичи": ("lunch",), "Готовые салаты": ("side",),
-    "Круассаны": ("pastry",), "Вода без газа": ("drink", "cold_drink"),
-    "Кола": ("cold_drink",), "Замороженная пицца": ("pizza",),
-    "Замороженные пельмени": ("quick_meal",),
-}
-
-
-def meal_roles(sku):
-    item = PRODUCTS[sku]
-    name = item["name"].lower()
-    if "лапша" in name and "быстрого приготовления" in name:
-        return ("quick_meal",)
-    if "кофейный напиток" in name:
-        return ("drink",)
-    if "попкорн" in name:
-        return ("movie_snack",)
-    if "чипсы" in name:
-        return ("movie_snack", "snack")
-    if "шоколадный батончик" in name:
-        return ("snack",)
-    if "салатный микс" in name:
-        return ("vegetable",)
-    if "форель" in name or "лосось" in name:
-        if item["department"] == "Мясо и рыба":
-            return ("fish", "protein")
-    if item["group"] == "Готовые салаты" and ("смесь для" in name or "набор для" in name):
-        return ()
-    return GROUP_ROLES.get(item["group"], ())
-
-
 def model_orders(rows):
     result = []
     for row in rows:
@@ -224,80 +169,25 @@ def build_pages(uid, rows, excluded=()):
     zone = ZoneInfo("Europe/Moscow")
     at = now().astimezone(zone)
     history = History()
-    supports = Counter()
-    recent = Counter()
-    bought_together = Counter()
-    role_pairs = Counter()
     for row in sorted(rows, key=lambda r: (r["ordered_at"], r["order_id"])):
         ordered = datetime.fromisoformat(row["ordered_at"]).astimezone(zone)
         if ordered >= at:
             continue
         history.add(Order(row["order_id"], uid, ordered, row["items"], row["total_rub"]), CATALOG)
-        bought_together.update(combinations(sorted(row["items"]), 2))
-        roles = {role for sku in row["items"] for role in meal_roles(sku)}
-        role_pairs.update(combinations(sorted(roles), 2))
-        age = (at - ordered).total_seconds() / 86400
-        for title, slots in MEALS.items():
-            if set(slots) <= roles:
-                supports[title] += 1
-                recent[title] += 1 / (1 + age / 7)
     if not history.orders:
         return [[]]
 
-    available = set(history.sku).difference(excluded)
-    ranked = ENGINE.base.ranked(history, at, allowed=available)
-    prediction = ENGINE.predict(history, at)
-    preferred = {row["product_id"] for row in prediction["items"]}
-    by_role = defaultdict(list)
-    scores = {}
-    for rank, (item, _) in enumerate(ranked):
-        sku = item.id
-        scores[sku] = 1 / (1 + rank / 8) + (sku in preferred)
-        for role in meal_roles(sku):
-            by_role[role].append(sku)
-
-    candidates = {}
-    for title, slots in MEALS.items():
-        # A shopper may buy a main with a drink one day and with a snack another.
-        anchor_support = min(role_pairs[tuple(sorted((slots[0], side)))] for side in slots[1:])
-        if not supports[title] and anchor_support < 2:
-            continue
-        pools = [sorted(by_role[role], key=scores.get, reverse=True)[:8] for role in slots]
-        for skus in product(*pools):
-            key = frozenset(skus)
-            if len(key) != len(slots):
-                continue
-            support = [bought_together[pair] for pair in combinations(sorted(skus), 2)]
-            if not any(support):
-                continue
-            score = (.35 * sum(log1p(count) for count in support) + sum(scores[k] for k in skus) / len(skus)
-                     + log1p(recent[title]) + .15 * log1p(supports[title]))
-            if key not in candidates or candidates[key][0] < score:
-                candidates[key] = (score, title, skus)
-
-    ranked_sets = sorted(candidates, key=lambda k: (-candidates[k][0], candidates[k][2]))
-    pages = []
-    exposure = Counter()
-    while len(ranked_sets) >= 2 and len(pages) < 32:
-        ranked_sets.sort(key=lambda k: sum(exposure[i] for i in k) * .4 - candidates[k][0])
-        for index, left in enumerate(ranked_sets):
-            choices = [k for k in ranked_sets[index+1:] if k.isdisjoint(left)]
-            if choices:
-                right = next((k for k in choices if candidates[k][1] != candidates[left][1]), choices[0])
-                break
-        else:
-            break
-        page = []
-        for key in (left, right):
-            _, name, skus = candidates[key]
-            items = {k: ENGINE.base.quantity(CATALOG[k], history, 3) for k in skus}
-            ident = hashlib.sha256(pack([uid, name, items]).encode()).hexdigest()[:24]
-            page.append(dict(id=ident, name=name, items=items, total=total(items),
-                             history_orders=history.orders, model_mode=prediction.get("mode", "history")))
-            exposure.update(skus)
-            ranked_sets.remove(key)
-        pages.append(page)
-    return pages or [[]]
+    # One model basket is one offer. Preserve both the SKU list and pack counts.
+    prediction = ENGINE.predict(history, at, seen=excluded) if excluded else ENGINE.predict(history, at)
+    items = {}
+    for line in prediction["items"]:
+        sku = line["product_id"]
+        items[sku] = items.get(sku, 0) + line["quantity"]
+    if not items:
+        return [[]]
+    ident = hashlib.sha256(pack(["prediction-v1", uid, items]).encode()).hexdigest()[:24]
+    return [[dict(id=ident, name="Набор", items=items, total=total(items),
+                  history_orders=history.orders, model_mode=prediction.get("mode", "history"))]]
 
 
 def generate(uid, rows, excluded=()):

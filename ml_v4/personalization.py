@@ -218,17 +218,21 @@ class PersonalizedBasket:
                       routines_detected=len(routines))
         return result
 
-    def predict(self, history, at, budget=None, size=None, allowed=None, unavailable=()):
+    def predict(self, history, at, budget=None, size=None, allowed=None, unavailable=(), *, seen=()):
         exclusions = set(unavailable)
         available = (set(self.base.catalog if allowed is None else allowed) - exclusions
                      if allowed is not None or exclusions else None)
+        # Refresh changes the candidate pool before ranking. Out-of-stock
+        # substitutions still use the original availability policy.
+        if seen:
+            available = (set(self.base.catalog) if available is None else available) - set(seen)
         if history.last is None or at <= history.last.at:
             raise ValueError("Прогноз должен быть позже последнего известного заказа.")
         routines = find_routines(history, self.base.catalog) if self.policy.periodic_orders else []
         if routines:
             chosen = self.periodic_basket(history, at, routines, available, budget, size)
         else:
-            ranked = self.base.ranked(history, at)
+            ranked = self.base.ranked(history, at, allowed=available) if seen else self.base.ranked(history, at)
             if self.policy.periodic_orders:
                 ranked = rank_by_time(history, at, self.base.catalog, ranked)
             chosen = self.assemble(history, at, self.signals(history, ranked), budget=budget, size=size)

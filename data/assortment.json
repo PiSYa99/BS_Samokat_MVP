@@ -26,7 +26,7 @@
     "category": "Напитки",
     "old_price": null,
     "new": false,
-    "illustrative_photo": true
+    "illustrative_photo": false
   },
   {
     "id": "ax-622376dbf71091f5",
@@ -76,7 +76,7 @@
     "category": "Напитки",
     "old_price": 147,
     "new": false,
-    "illustrative_photo": true
+    "illustrative_photo": false
   },
   {
     "id": "ax-2e7f19641a426b25",
@@ -162,7 +162,8 @@
     "image": "greens",
     "category": "Овощи и фрукты",
     "old_price": null,
-    "new": false
+    "new": false,
+    "illustrative_photo": false
   },
   {
     "id": "ax-5118a203d597a8c1",

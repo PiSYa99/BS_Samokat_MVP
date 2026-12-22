@@ -1,0 +1,56 @@
+/* Native-inspired motion; applied only to the actual transient layer. */
+.motion-old-screen{position:fixed;top:0;bottom:0;overflow:hidden;pointer-events:none;background:transparent;z-index:5;isolation:isolate;clip-path:inset(0);}
+.motion-old-screen .motion-old-shop{position:absolute!important;left:0;right:0;width:100%;max-width:none!important;margin:0!important;overflow:clip;pointer-events:none;}
+#shop .motion-foreground{position:relative;z-index:6;background:white;will-change:transform;}
+#shop button[data-action]{transition:scale 130ms cubic-bezier(.2,.8,.2,1),background-color 160ms ease,color 160ms ease;}
+#shop button[data-action]:not(:disabled):active{scale:.95;}
+#shop .card-photo-open:active,#shop .collection-tile:active{scale:.975;}
+#toast{transition:opacity 180ms ease,translate 180ms cubic-bezier(.22,.75,.22,1);translate:0 6px;}
+#toast.show{translate:0 0;}
+@media (max-width:600px){
+  #shop dialog:is(#picker,#product-detail){margin:auto auto 0;border-radius:26px 26px 0 0;max-height:calc(94dvh - var(--safe));}
+}
+#shop dialog.motion-sheet-enter{animation:shop-sheet-lift 320ms cubic-bezier(.22,.75,.22,1) both;}
+#shop dialog.motion-sheet-enter::backdrop{animation:shop-shade-in 300ms ease both;}
+#shop dialog.motion-dismiss::backdrop{animation:shop-shade-out 245ms ease both;}
+@keyframes shop-sheet-lift{from{transform:translateY(100vh)}to{transform:translateY(0)}}
+@keyframes shop-shade-in{from{opacity:0}to{opacity:1}}
+@keyframes shop-shade-out{from{opacity:1}to{opacity:0}}
+@media(prefers-reduced-motion:reduce){#shop button[data-action],#toast{transition:none!important;}#shop dialog.motion-sheet-enter,#shop dialog.motion-sheet-enter::backdrop,#shop dialog.motion-dismiss::backdrop{animation:none!important;}}
+
+/* One mobile storefront at every window size. */
+:root{--shop-width:430px;--phone-width:min(100vw,var(--shop-width));}
+@media(min-width:600px){:root{--shop-width:390px;}body{background:#f3f3f4;}}
+#shop{width:var(--phone-width);max-width:var(--phone-width);min-height:100dvh;box-shadow:none;}
+body{overflow-x:hidden;}
+#shop .page{min-height:100dvh;}
+#shop .home-dock.android-dock{width:calc(var(--phone-width) - 34px);}
+#shop .bottom-nav{width:var(--phone-width);}
+#shop dialog#picker{width:calc(var(--phone-width) - 24px);max-width:var(--phone-width);}
+/* Product details open as a content-sized bottom sheet, not a tall empty page. */
+#shop dialog#product-detail{
+  position:fixed;inset:auto 0 0;margin:0 auto;padding:0;
+  width:var(--phone-width);max-width:var(--phone-width);
+  height:auto;max-height:calc(90dvh - var(--safe));border:0;border-radius:30px 30px 0 0;
+  background:#fff;overflow:auto;overscroll-behavior:contain;
+}
+#shop dialog#product-detail[open]{display:flex;flex-direction:column;}
+#shop #product-detail .product-detail-photo{
+  flex:none;margin:8px 8px 0;aspect-ratio:1 / 1;height:auto;width:calc(100% - 16px);
+  border-radius:23px;background:#f4f4f4;
+}
+#shop #product-detail .product-detail-close{top:10px;left:auto;right:10px;width:36px;height:36px;background:#fffc;}
+#shop #product-detail .product-detail-photo .fav{top:10px;right:52px;width:36px;height:36px;background:#fffc;}
+#shop #product-detail .product-detail-info{padding:14px 16px 10px;}
+#shop #product-detail .product-detail-info h2{font-size:23px;line-height:1.13;margin-bottom:6px;}
+#shop #product-detail .product-detail-unit{margin-bottom:0;}
+#shop #product-detail .product-detail-price{margin:8px 0 0;}
+#shop #product-detail .product-detail-actions{position:sticky;bottom:0;margin-top:0;padding:0 0 var(--safe);background:white;z-index:2;}
+#shop #product-detail .product-detail-actions :is(.price-add,.primary,.card-step){width:100%;min-height:60px;border-radius:0;margin:0;}
+#shop #product-detail .product-detail-actions:has(.price-add){background:#ff2861;}
+#shop #product-detail .product-detail-actions .price-add{background:#ff2861;color:white;font-size:19px;gap:12px;}
+#shop #product-detail .product-detail-actions .price-add b{color:white;font-size:29px;font-weight:400;}
+#shop #product-detail .product-detail-actions .price-add del{color:#ffd3df;font-size:17px;}
+#shop #product-detail::backdrop{background:rgb(0 0 0 / 28%);}
+
+#shop #product-detail .product-detail-photo img{display:block;width:100%;height:100%;object-fit:cover;object-position:center;}
