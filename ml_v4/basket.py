@@ -447,7 +447,12 @@ def load_engine(catalog, model_path):
     raw = json.loads(Path(model_path).read_text(encoding="utf-8"))
     if raw.get("schema") == 2:
         from upgrade import load_upgrade
-        return load_upgrade(catalog, raw)
+        base = load_upgrade(catalog, raw)
+        artifact = Path(model_path).with_name("catboost-model.json")
+        if artifact.is_file():
+            from catboost_ranker import load_catboost
+            return load_catboost(base, artifact)
+        return base
     if raw["features"] != list(FEATURES):
         raise ValueError("Версия признаков не соответствует модели.")
     return BasketEngine(catalog, Prior.load(raw["prior"]), Ranker(**raw["ranker"]))

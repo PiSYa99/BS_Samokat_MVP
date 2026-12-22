@@ -1,0 +1,465 @@
+{
+  "provenance": {
+    "catboost_version": "1.2.10",
+    "algorithm": "YetiRank",
+    "source": "synthetic demo years 2019\u20132024 train, 2025/2026 validation, 2028 test; 2027 diagnostic",
+    "train_queries": 1531,
+    "val_queries": 225,
+    "depth": 5,
+    "iterations": 150
+  },
+  "validation": {
+    "group_weight": 0.75,
+    "legacy_blend": 0,
+    "frequency_blend": 1,
+    "sku_f1": 0.22142760942760942,
+    "group_f1": 0.4206262626262626
+  },
+  "validation_grid": [
+    {
+      "group_weight": 0,
+      "legacy_blend": 0,
+      "frequency_blend": 0,
+      "sku_f1": 0.23839730639730639,
+      "group_f1": 0.3516632996632997
+    },
+    {
+      "group_weight": 0,
+      "legacy_blend": 0,
+      "frequency_blend": 0.25,
+      "sku_f1": 0.2323905723905724,
+      "group_f1": 0.34315824915824916
+    },
+    {
+      "group_weight": 0,
+      "legacy_blend": 0,
+      "frequency_blend": 0.5,
+      "sku_f1": 0.2320875420875421,
+      "group_f1": 0.3382828282828283
+    },
+    {
+      "group_weight": 0,
+      "legacy_blend": 0,
+      "frequency_blend": 0.75,
+      "sku_f1": 0.21956902356902358,
+      "group_f1": 0.33420875420875423
+    },
+    {
+      "group_weight": 0,
+      "legacy_blend": 0,
+      "frequency_blend": 1,
+      "sku_f1": 0.19905050505050506,
+      "group_f1": 0.3081952861952862
+    },
+    {
+      "group_weight": 0.25,
+      "legacy_blend": 0,
+      "frequency_blend": 0,
+      "sku_f1": 0.22877441077441077,
+      "group_f1": 0.3495151515151515
+    },
+    {
+      "group_weight": 0.25,
+      "legacy_blend": 0,
+      "frequency_blend": 0.25,
+      "sku_f1": 0.22684175084175084,
+      "group_f1": 0.3456700336700337
+    },
+    {
+      "group_weight": 0.25,
+      "legacy_blend": 0,
+      "frequency_blend": 0.5,
+      "sku_f1": 0.2254208754208754,
+      "group_f1": 0.3456700336700337
+    },
+    {
+      "group_weight": 0.25,
+      "legacy_blend": 0,
+      "frequency_blend": 0.75,
+      "sku_f1": 0.21572390572390573,
+      "group_f1": 0.34383838383838383
+    },
+    {
+      "group_weight": 0.25,
+      "legacy_blend": 0,
+      "frequency_blend": 1,
+      "sku_f1": 0.22186531986531988,
+      "group_f1": 0.34975757575757577
+    },
+    {
+      "group_weight": 0.5,
+      "legacy_blend": 0,
+      "frequency_blend": 0,
+      "sku_f1": 0.21884175084175084,
+      "group_f1": 0.3572929292929293
+    },
+    {
+      "group_weight": 0.5,
+      "legacy_blend": 0,
+      "frequency_blend": 0.25,
+      "sku_f1": 0.21839057239057239,
+      "group_f1": 0.35395286195286196
+    },
+    {
+      "group_weight": 0.5,
+      "legacy_blend": 0,
+      "frequency_blend": 0.5,
+      "sku_f1": 0.2169023569023569,
+      "group_f1": 0.3498047138047138
+    },
+    {
+      "group_weight": 0.5,
+      "legacy_blend": 0,
+      "frequency_blend": 0.75,
+      "sku_f1": 0.22142087542087543,
+      "group_f1": 0.3512188552188552
+    },
+    {
+      "group_weight": 0.5,
+      "legacy_blend": 0,
+      "frequency_blend": 1,
+      "sku_f1": 0.2203905723905724,
+      "group_f1": 0.3522760942760943
+    },
+    {
+      "group_weight": 0.75,
+      "legacy_blend": 0,
+      "frequency_blend": 0,
+      "sku_f1": 0.20691582491582491,
+      "group_f1": 0.4098787878787879
+    },
+    {
+      "group_weight": 0.75,
+      "legacy_blend": 0,
+      "frequency_blend": 0.25,
+      "sku_f1": 0.21054545454545454,
+      "group_f1": 0.40855892255892257
+    },
+    {
+      "group_weight": 0.75,
+      "legacy_blend": 0,
+      "frequency_blend": 0.5,
+      "sku_f1": 0.2092053872053872,
+      "group_f1": 0.40826262626262627
+    },
+    {
+      "group_weight": 0.75,
+      "legacy_blend": 0,
+      "frequency_blend": 0.75,
+      "sku_f1": 0.21846464646464647,
+      "group_f1": 0.4149292929292929
+    },
+    {
+      "group_weight": 0.75,
+      "legacy_blend": 0,
+      "frequency_blend": 1,
+      "sku_f1": 0.22142760942760942,
+      "group_f1": 0.4206262626262626
+    }
+  ],
+  "assembly_validation": {
+    "group_weight": 0.75,
+    "frequency_blend": 1,
+    "score_scale": 5.0,
+    "pair_weight": 0,
+    "sku_f1": 0.20873400673400674,
+    "group_f1": 0.4125319865319865
+  },
+  "assembly_grid": [
+    {
+      "group_weight": 0.75,
+      "frequency_blend": 1,
+      "score_scale": 2.0,
+      "pair_weight": 0,
+      "sku_f1": 0.18722558922558924,
+      "group_f1": 0.3928350168350168
+    },
+    {
+      "group_weight": 0.75,
+      "frequency_blend": 1,
+      "score_scale": 2.0,
+      "pair_weight": 0.6,
+      "sku_f1": 0.1887070707070707,
+      "group_f1": 0.394989898989899
+    },
+    {
+      "group_weight": 0.75,
+      "frequency_blend": 1,
+      "score_scale": 5.0,
+      "pair_weight": 0,
+      "sku_f1": 0.20873400673400674,
+      "group_f1": 0.4125319865319865
+    },
+    {
+      "group_weight": 0.75,
+      "frequency_blend": 1,
+      "score_scale": 5.0,
+      "pair_weight": 0.6,
+      "sku_f1": 0.20873400673400674,
+      "group_f1": 0.4125319865319865
+    },
+    {
+      "group_weight": 0.75,
+      "frequency_blend": 0.75,
+      "score_scale": 2.0,
+      "pair_weight": 0,
+      "sku_f1": 0.18722558922558924,
+      "group_f1": 0.39030976430976433
+    },
+    {
+      "group_weight": 0.75,
+      "frequency_blend": 0.75,
+      "score_scale": 2.0,
+      "pair_weight": 0.6,
+      "sku_f1": 0.18722558922558924,
+      "group_f1": 0.3891986531986532
+    },
+    {
+      "group_weight": 0.75,
+      "frequency_blend": 0.75,
+      "score_scale": 5.0,
+      "pair_weight": 0,
+      "sku_f1": 0.20402693602693603,
+      "group_f1": 0.4117979797979798
+    },
+    {
+      "group_weight": 0.75,
+      "frequency_blend": 0.75,
+      "score_scale": 5.0,
+      "pair_weight": 0.6,
+      "sku_f1": 0.20402693602693603,
+      "group_f1": 0.4117979797979798
+    },
+    {
+      "group_weight": 0.75,
+      "frequency_blend": 0.25,
+      "score_scale": 2.0,
+      "pair_weight": 0,
+      "sku_f1": 0.19484848484848485,
+      "group_f1": 0.3880808080808081
+    },
+    {
+      "group_weight": 0.75,
+      "frequency_blend": 0.25,
+      "score_scale": 2.0,
+      "pair_weight": 0.6,
+      "sku_f1": 0.19151515151515153,
+      "group_f1": 0.38696969696969696
+    },
+    {
+      "group_weight": 0.75,
+      "frequency_blend": 0.25,
+      "score_scale": 5.0,
+      "pair_weight": 0,
+      "sku_f1": 0.19677441077441077,
+      "group_f1": 0.4046060606060606
+    },
+    {
+      "group_weight": 0.75,
+      "frequency_blend": 0.25,
+      "score_scale": 5.0,
+      "pair_weight": 0.6,
+      "sku_f1": 0.19603367003367003,
+      "group_f1": 0.40305723905723906
+    },
+    {
+      "group_weight": 0.75,
+      "frequency_blend": 0.5,
+      "score_scale": 2.0,
+      "pair_weight": 0,
+      "sku_f1": 0.19025589225589226,
+      "group_f1": 0.39111784511784514
+    },
+    {
+      "group_weight": 0.75,
+      "frequency_blend": 0.5,
+      "score_scale": 2.0,
+      "pair_weight": 0.6,
+      "sku_f1": 0.19025589225589226,
+      "group_f1": 0.3891986531986532
+    },
+    {
+      "group_weight": 0.75,
+      "frequency_blend": 0.5,
+      "score_scale": 5.0,
+      "pair_weight": 0,
+      "sku_f1": 0.1963905723905724,
+      "group_f1": 0.4041683501683502
+    },
+    {
+      "group_weight": 0.75,
+      "frequency_blend": 0.5,
+      "score_scale": 5.0,
+      "pair_weight": 0.6,
+      "sku_f1": 0.1963905723905724,
+      "group_f1": 0.4063905723905724
+    }
+  ],
+  "trees": {
+    "sku": 36,
+    "group": 66
+  },
+  "test": {
+    "frequency": {
+      "n": 111,
+      "precision": 0.24054054054054055,
+      "recall": 0.23957528957528956,
+      "sku_f1": 0.23595413595413595,
+      "group_f1": 0.30566995566995564
+    },
+    "v4_ranker": {
+      "n": 111,
+      "precision": 0.26036036036036037,
+      "recall": 0.2602102102102102,
+      "sku_f1": 0.25586950586950585,
+      "group_f1": 0.3409051909051909
+    },
+    "catboost_ranker": {
+      "n": 111,
+      "precision": 0.1927927927927928,
+      "recall": 0.1944229944229944,
+      "sku_f1": 0.19013559013559014,
+      "group_f1": 0.3126340626340626
+    },
+    "v4_basket": {
+      "n": 111,
+      "precision": 0.18078078078078078,
+      "recall": 0.17346632346632346,
+      "sku_f1": 0.1734006734006734,
+      "group_f1": 0.3404040404040404
+    },
+    "catboost_basket": {
+      "n": 111,
+      "precision": 0.1927927927927928,
+      "recall": 0.18667953667953668,
+      "sku_f1": 0.1854035854035854,
+      "group_f1": 0.36684411684411683
+    }
+  },
+  "diagnostic_2027": {
+    "frequency": {
+      "n": 105,
+      "precision": 0.26571428571428574,
+      "recall": 0.25452380952380954,
+      "sku_f1": 0.25422355422355425,
+      "group_f1": 0.3367003367003367
+    },
+    "v4_ranker": {
+      "n": 105,
+      "precision": 0.24761904761904763,
+      "recall": 0.2397392290249433,
+      "sku_f1": 0.23775890775890776,
+      "group_f1": 0.34583934583934584
+    },
+    "catboost_ranker": {
+      "n": 105,
+      "precision": 0.19238095238095237,
+      "recall": 0.18936507936507935,
+      "sku_f1": 0.18676878676878678,
+      "group_f1": 0.3247543461829176
+    },
+    "v4_basket": {
+      "n": 105,
+      "precision": 0.2057142857142857,
+      "recall": 0.2049092970521542,
+      "sku_f1": 0.20013986013986015,
+      "group_f1": 0.3748018648018648
+    },
+    "catboost_basket": {
+      "n": 105,
+      "precision": 0.19142857142857142,
+      "recall": 0.18571428571428572,
+      "sku_f1": 0.18421578421578422,
+      "group_f1": 0.41952713952713955
+    }
+  },
+  "validation_2026": {
+    "frequency": {
+      "n": 112,
+      "precision": 0.2544642857142857,
+      "recall": 0.26420068027210886,
+      "sku_f1": 0.2518668831168831,
+      "group_f1": 0.3164186507936508
+    },
+    "v4_ranker": {
+      "n": 112,
+      "precision": 0.24642857142857144,
+      "recall": 0.25858843537414966,
+      "sku_f1": 0.24521103896103896,
+      "group_f1": 0.32743055555555556
+    },
+    "catboost_ranker": {
+      "n": 112,
+      "precision": 0.21517857142857144,
+      "recall": 0.22767857142857142,
+      "sku_f1": 0.21594967532467532,
+      "group_f1": 0.37965561224489797
+    },
+    "v4_basket": {
+      "n": 112,
+      "precision": 0.20535714285714285,
+      "recall": 0.21258503401360543,
+      "sku_f1": 0.20384199134199135,
+      "group_f1": 0.3496888528138528
+    },
+    "catboost_basket": {
+      "n": 112,
+      "precision": 0.2375,
+      "recall": 0.24043367346938774,
+      "sku_f1": 0.23295454545454544,
+      "group_f1": 0.4457792207792208
+    }
+  },
+  "additional_test_2029": {
+    "frequency": {
+      "n": 110,
+      "precision": 0.23,
+      "recall": 0.22455627705627704,
+      "sku_f1": 0.22187151232605778,
+      "group_f1": 0.3049790108881018
+    },
+    "v4_ranker": {
+      "n": 110,
+      "precision": 0.22090909090909092,
+      "recall": 0.21762987012987012,
+      "sku_f1": 0.21402027265663628,
+      "group_f1": 0.3067329135510954
+    },
+    "catboost_ranker": {
+      "n": 110,
+      "precision": 0.18,
+      "recall": 0.17466450216450216,
+      "sku_f1": 0.17314332132513952,
+      "group_f1": 0.30797258297258295
+    },
+    "v4_basket": {
+      "n": 110,
+      "precision": 0.20545454545454545,
+      "recall": 0.18964285714285714,
+      "sku_f1": 0.1944243130606767,
+      "group_f1": 0.34082114854842127
+    },
+    "catboost_basket": {
+      "n": 110,
+      "precision": 0.19363636363636363,
+      "recall": 0.17773809523809522,
+      "sku_f1": 0.18200007063643428,
+      "group_f1": 0.3757861835134562
+    }
+  },
+  "rejected_conditional_sku_experiment": {
+    "reason": "Lower predeclared validation objective 0.6*SKU F1 + 0.4*group F1; selected independently of test result.",
+    "validation": {
+      "group_weight": 0.75,
+      "frequency_blend": 0.25,
+      "score_scale": 2.0,
+      "pair_weight": 0,
+      "sku_f1": 0.16683501683501684,
+      "group_f1": 0.4210639730639731
+    },
+    "trees": {
+      "sku": 72,
+      "group": 66
+    }
+  }
+}
