@@ -259,7 +259,7 @@ function card(p, index=0) {
       (deal?'<del>'+p.old_price+'</del> ':'')+money(p.price)+'<b>＋</b>',"price-add",p.id))+'</article>';
 }
 const bundleSizes = ["XS","S","M","L","XL"];
-const bundleView = () => localStorage.getItem("shop.bundleView") || "rows";
+const bundleView = () => localStorage.getItem("shop.bundleView") || "showcase";
 const listView = () => bundleView()!=="showcase";
 const listSize = () => bundleSizes.find(size=>size===localStorage.getItem("shop.bundleSize")) || "M";
 
